@@ -61,6 +61,17 @@ textarea.code{font-family:var(--mono);font-size:.86rem}
 .pill.aberta{background:var(--ok-bg);border-color:var(--ok);color:var(--ok)}
 .pill.encerrada{background:var(--sunk);color:var(--muted)}
 .pill.rascunho{background:var(--warn-bg)}
+.pill.ativ{background:#EEF3FB;border-color:#2C5A86;color:#2C5A86}
+details.grupo{border:1px solid var(--line);border-radius:12px;margin-bottom:10px;background:var(--surface,#fff)}
+details.grupo>summary{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;padding:12px 14px;cursor:pointer;list-style:none}
+details.grupo>summary::-webkit-details-marker{display:none}
+details.grupo>summary::before{content:"▸";font-size:.9rem;transition:transform .15s}details.grupo[open]>summary::before{transform:rotate(90deg)}
+details.grupo>summary .g-nome{font-weight:800;font-size:1.05rem}details.grupo>summary .g-cont{margin-left:auto;font-size:.85rem}
+details.grupo .tw{padding:0 10px 10px}
+.mini{height:6px;background:var(--sunk);border-radius:99px;margin-top:4px;max-width:120px;overflow:hidden}.mini span{display:block;height:100%;background:var(--ok)}
+td.acoes{white-space:nowrap}details.mais{display:inline-block;position:relative}details.mais>summary{list-style:none;display:inline-block}details.mais>summary::-webkit-details-marker{display:none}
+.mais-m{position:absolute;right:0;top:calc(100% + 4px);z-index:5;background:var(--surface,#fff);border:1px solid var(--line);border-radius:10px;padding:6px;display:grid;gap:4px;min-width:210px;box-shadow:0 6px 20px rgba(0,0,0,.12)}.mais-m .btn{text-align:left}
+
 .tw{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:.92rem}
 th{text-align:left;font-size:.78rem;color:var(--muted);padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -207,10 +218,11 @@ async function carregarTudo(){conferirRegras();
   TURMAS=map(t).sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR"));
   DISC=map(d).sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR"));
   PROVAS=map(p).sort((a,b)=>(b.atualizadoEm?.seconds||0)-(a.atualizadoEm?.seconds||0));
+  RECIBOS_EM=0;
   const anos=[...new Set([new Date().getFullYear(),...TURMAS.map(t=>t.ano)])].sort((a,b)=>b-a);
   $("#anoSel").innerHTML=anos.map(a=>`<option ${a===ANO?"selected":""}>${a}</option>`).join("");
 }
-setInterval(()=>{if(auth.currentUser&&VIEW==="provas"&&!SUB&&!document.hidden)render()},30000);
+setInterval(async()=>{if(auth.currentUser&&VIEW==="provas"&&!SUB&&!document.hidden){if(PROVAS.some(p=>efStatus(p)==="aberta"))await carregarRecibos();render()}},30000);
 $("#anoSel").onchange=e=>{ANO=+e.target.value;SUB=null;render()};
 $$(".tabs button").forEach(b=>b.onclick=()=>{VIEW=b.dataset.v;SUB=null;render()});
 const escola=id=>ESCOLAS.find(x=>x.id===id), turma=id=>TURMAS.find(x=>x.id===id), disc=id=>DISC.find(x=>x.id===id);
@@ -294,36 +306,70 @@ function formDisc(d){
 }
 
 /* ================= PROVAS (lista) ================= */
-let FILTRO={escola:"",turma:"",disc:""};
+let FILTRO={escola:"",turma:"",disc:"",busca:"",tipo:""};
+/* entregas por prova (recibos: só uid, provaId e data) */
+let RECIBOS=new Map(),RECIBOS_EM=0;
+async function carregarRecibos(){try{const s=await db.collection("recibos").get();const m=new Map();
+  s.docs.forEach(d=>{const r=d.data(),k=r.provaId;if(!k)return;const ms=msDe(r.enviadoEm);const o=m.get(k)||{n:0,prim:0,ult:0};o.n++;if(ms){if(!o.prim||ms<o.prim)o.prim=ms;if(ms>o.ult)o.ult=ms}m.set(k,o)});RECIBOS=m;RECIBOS_EM=Date.now()}catch(e){console.warn("recibos",e)}}
+const dataBR=ms=>ms?new Date(ms).toLocaleDateString("pt-BR"):"";
+function infoProva(p){const r=RECIBOS.get(p.id)||{n:0,prim:0,ult:0},t=turma(p.turmaId),tot=(t?.alunos||[]).length;
+  const aplic=msDe(p.abertaEm)||r.prim;return {n:r.n,tot,aplic,ult:r.ult}}
+let GRUPOS_ABERTOS=(()=>{try{return JSON.parse(localStorage.getItem("gruposProvas")||"{}")}catch{return {}}})();
+function guardaGrupos(){try{localStorage.setItem("gruposProvas",JSON.stringify(GRUPOS_ABERTOS))}catch{}}
+function linhaProva(p){
+  const i=infoProva(p),pct=i.tot?Math.min(100,Math.round(i.n/i.tot*100)):0,ef=efStatus(p),fe=msDe(p.fechaEm);
+  const sit=ef==="aberta"?`<span class="pill aberta">Aberta</span>${fe?` <span class="small">até ${hhmm(fe)} (${Math.max(0,Math.ceil((fe-Date.now())/60000))} min)</span> <button class="btn sm" data-mais="${p.id}">+10 min</button>`:""} <button class="btn sm" data-enc="${p.id}">Encerrar</button>`
+    :ef==="encerrada"?`<span class="pill encerrada">Encerrada</span>${p.status==="aberta"&&fe?` <span class="small">sozinha às ${hhmm(fe)}</span>`:""} <button class="btn sm" data-reab="${p.id}">Reabrir${(p.duracaoMin??50)>0?` (${p.duracaoMin??50} min)`:""}</button>`
+    :`<span class="pill rascunho">Rascunho</span>`;
+  return `<tr>
+    <td><span class="pill ${p.tipoAval==="Atividade"?"ativ":""}">${esc(p.tipoAval||"Prova")}</span> <b>${esc(p.titulo)}</b><br><span class="small muted">${esc(disc(p.disciplinaId)?.nome||"")} · ${p.questoes?.length||0} questões · ${p.valor||0} pontos</span></td>
+    <td class="small">${i.aplic?`<b>${dataBR(i.aplic)}</b>${i.ult&&dataBR(i.ult)!==dataBR(i.aplic)?`<br><span class="muted">última entrega ${dataBR(i.ult)}</span>`:""}`:'<span class="muted">ainda não aplicada</span>'}</td>
+    <td class="small"><b>${i.n}</b>${i.tot?` de ${i.tot}`:""} ${i.n===1?"entregou":"entregaram"}${i.tot?`<div class="mini" role="img" aria-label="${pct}% da turma entregou"><span style="width:${pct}%"></span></div>`:""}</td>
+    <td>${sit}<div class="small muted">${p.bloquearCelular?"Só computador":"Celular liberado"}${p.vigiar?" · anticola":""}</div></td>
+    <td class="r acoes"><button class="btn sm primary" data-res="${p.id}">Resultados</button> <button class="btn sm" data-ed="${p.id}">Editar</button> <button class="btn sm" data-lk="${p.id}">Copiar link</button>
+      <details class="mais"><summary class="btn sm">Mais ▾</summary><div class="mais-m">
+        <button class="btn sm" data-dup="${p.id}">Duplicar para outra turma</button><button class="btn sm" data-pb="${p.id}">Plano B (offline)</button><button class="btn sm" data-bco="${p.id}">Guardar no banco</button><button class="btn sm danger" data-del="${p.id}">Excluir</button></div></details></td></tr>`;
+}
 function vProvas(){
   const ts=turmasAno();
+  if(!RECIBOS_EM){carregarRecibos().then(()=>{if(VIEW==="provas"&&!SUB)render()})}
   let ps=PROVAS.filter(p=>turma(p.turmaId)?.ano===ANO);
   if(FILTRO.escola)ps=ps.filter(p=>p.escolaId===FILTRO.escola);
   if(FILTRO.turma)ps=ps.filter(p=>p.turmaId===FILTRO.turma);
   if(FILTRO.disc)ps=ps.filter(p=>p.disciplinaId===FILTRO.disc);
+  if(FILTRO.tipo)ps=ps.filter(p=>(p.tipoAval||"Prova")===FILTRO.tipo);
+  if(FILTRO.busca){const q=FILTRO.busca.toLowerCase();ps=ps.filter(p=>String(p.titulo||"").toLowerCase().includes(q))}
   const semCad=!DISC.some(d=>turma(d.turmaId)?.ano===ANO);
+  /* agrupa por turma; dentro da turma, as mais recentes primeiro */
+  const grupos=ts.filter(t=>ps.some(p=>p.turmaId===t.id)).map(t=>({t,ps:ps.filter(p=>p.turmaId===t.id).sort((a,b)=>(msDe(b.abertaEm)||msDe(b.atualizadoEm))-(msDe(a.abertaEm)||msDe(a.atualizadoEm)))}));
+  const filtrando=!!(FILTRO.turma||FILTRO.busca||FILTRO.disc||FILTRO.tipo);
+  const aberto=g=>filtrando||grupos.length===1||(g.t.id in GRUPOS_ABERTOS?GRUPOS_ABERTOS[g.t.id]:g.ps.some(p=>efStatus(p)==="aberta"));
   $("#view").innerHTML=`
   ${semCad?`<div class="alert">Para criar provas, cadastre em <b>Cadastros</b>: a escola, a turma (com os alunos) e a disciplina.</div>`:""}
   <section class="panel">
-    <div class="panel-h"><h2>Provas de ${ANO}</h2><button class="btn primary" id="nProva" ${semCad?"disabled":""}>Nova prova</button></div>
+    <div class="panel-h"><h2>Provas e atividades de ${ANO}</h2><button class="btn primary" id="nProva" ${semCad?"disabled":""}>Nova prova</button></div>
     <div class="row" style="margin-bottom:12px">
+      <label class="f" style="flex:2;min-width:200px">Buscar pelo nome<input type="search" id="ftB" value="${esc(FILTRO.busca)}" placeholder="Ex.: recuperação, 3º tri, planilhas"></label>
       <label class="f">Escola<select id="ftE"><option value="">Todas</option>${ESCOLAS.map(e=>`<option value="${e.id}" ${FILTRO.escola===e.id?"selected":""}>${esc(e.nome)}</option>`).join("")}</select></label>
       <label class="f">Turma<select id="ftT"><option value="">Todas</option>${ts.filter(t=>!FILTRO.escola||t.escolaId===FILTRO.escola).map(t=>`<option value="${t.id}" ${FILTRO.turma===t.id?"selected":""}>${esc(t.nome)}</option>`).join("")}</select></label>
       <label class="f">Disciplina<select id="ftD"><option value="">Todas</option>${DISC.filter(d=>turma(d.turmaId)?.ano===ANO&&(!FILTRO.turma||d.turmaId===FILTRO.turma)).map(d=>`<option value="${d.id}" ${FILTRO.disc===d.id?"selected":""}>${esc(d.nome)}</option>`).join("")}</select></label>
+      <label class="f">Tipo<select id="ftTp"><option value="">Provas e atividades</option><option ${FILTRO.tipo==="Prova"?"selected":""}>Prova</option><option ${FILTRO.tipo==="Atividade"?"selected":""}>Atividade</option></select></label>
     </div>
-    <div class="tw"><table><thead><tr><th>Prova</th><th>Turma · Disciplina</th><th>Situação</th><th></th></tr></thead><tbody>
-    ${ps.map(p=>`<tr><td><span class="pill">${esc(p.tipoAval||"Prova")}</span> <b>${esc(p.titulo)}</b><br><span class="small muted">${p.questoes?.length||0} questões · ${p.valor||0} pontos</span></td>
-      <td>${esc(turma(p.turmaId)?.nome||"")}<br><span class="small muted">${esc(disc(p.disciplinaId)?.nome||"")}</span></td>
-      <td>${(()=>{const ef=efStatus(p),fe=msDe(p.fechaEm);
-        if(ef==="aberta")return `<span class="pill aberta">Aberta</span>${fe?` <span class="small">até ${hhmm(fe)} (${Math.max(0,Math.ceil((fe-Date.now())/60000))} min)</span> <button class="btn sm" data-mais="${p.id}">+10 min</button>`:""} <button class="btn sm" data-enc="${p.id}">Encerrar</button>`;
-        if(ef==="encerrada")return `<span class="pill encerrada">Encerrada</span>${p.status==="aberta"&&fe?` <span class="small">sozinha às ${hhmm(fe)}</span>`:""} <button class="btn sm" data-reab="${p.id}">Reabrir${(p.duracaoMin??50)>0?` (${p.duracaoMin??50} min)`:""}</button>`;
-        return `<span class="pill rascunho">Rascunho</span>`})()}<div class="small muted">${p.bloquearCelular?"Só computador":"Celular liberado"}${p.vigiar?" · anticola":""}</div></td>
-      <td class="r" style="white-space:nowrap"><button class="btn sm primary" data-res="${p.id}">Resultados</button> <button class="btn sm" data-ed="${p.id}">Editar</button> <button class="btn sm" data-lk="${p.id}">Copiar link</button> <button class="btn sm" data-dup="${p.id}" title="Criar uma cópia para outra turma">Duplicar</button> <button class="btn sm" data-pb="${p.id}" title="Versão offline em HTML, entregue em PDF, e corretor">Plano B</button> <button class="btn sm" data-bco="${p.id}" title="Guardar no banco de provas">Guardar no banco</button></td></tr>`).join("")||'<tr><td colspan="4" class="muted">Nenhuma prova com esses filtros.</td></tr>'}
-    </tbody></table></div>
+    ${grupos.length>1&&!filtrando?`<div class="row" style="margin:-4px 0 10px"><button class="btn sm" id="gAbrir">Abrir todas as turmas</button><button class="btn sm" id="gFechar">Fechar todas</button></div>`:""}
+    ${grupos.map(g=>{const ab=g.ps.filter(p=>efStatus(p)==="aberta").length,esc_=escola(g.t.escolaId);
+      return `<details class="grupo" data-gt="${g.t.id}" ${aberto(g)?"open":""}><summary><span class="g-nome">${esc(g.t.nome)}</span><span class="small muted">${esc(esc_?.nome||"")}</span>
+        <span class="g-cont">${g.ps.length} ${g.ps.length===1?"avaliação":"avaliações"}${ab?` · <span class="pill aberta">${ab} aberta${ab>1?"s":""}</span>`:""}</span></summary>
+        <div class="tw"><table><thead><tr><th>Avaliação</th><th>Aplicada em</th><th>Entregas</th><th>Situação</th><th></th></tr></thead><tbody>${g.ps.map(linhaProva).join("")}</tbody></table></div></details>`}).join("")
+      ||'<p class="muted">Nenhuma prova ou atividade com esses filtros.</p>'}
   </section>`;
-  $("#ftE").onchange=e=>{FILTRO={escola:e.target.value,turma:"",disc:""};render()};
+  $("#ftE").onchange=e=>{FILTRO={...FILTRO,escola:e.target.value,turma:"",disc:""};render()};
   $("#ftT").onchange=e=>{FILTRO.turma=e.target.value;FILTRO.disc="";render()};
   $("#ftD").onchange=e=>{FILTRO.disc=e.target.value;render()};
+  $("#ftTp").onchange=e=>{FILTRO.tipo=e.target.value;render()};
+  let tb;$("#ftB").oninput=e=>{clearTimeout(tb);tb=setTimeout(()=>{FILTRO.busca=e.target.value.trim();render();const i=$("#ftB");i.focus();i.setSelectionRange(i.value.length,i.value.length)},300)};
+  $$("details.grupo").forEach(d=>d.addEventListener("toggle",()=>{if(!filtrando){GRUPOS_ABERTOS[d.dataset.gt]=d.open;guardaGrupos()}}));
+  $("#gAbrir")?.addEventListener("click",()=>{grupos.forEach(g=>GRUPOS_ABERTOS[g.t.id]=true);guardaGrupos();render()});
+  $("#gFechar")?.addEventListener("click",()=>{grupos.forEach(g=>GRUPOS_ABERTOS[g.t.id]=false);guardaGrupos();render()});
   $("#nProva").onclick=()=>editor(null);
   $$("[data-ed]").forEach(b=>b.onclick=()=>editor(PROVAS.find(p=>p.id===b.dataset.ed)));
   $$("[data-res]").forEach(b=>b.onclick=()=>resultados(PROVAS.find(p=>p.id===b.dataset.res)));
@@ -331,6 +377,7 @@ function vProvas(){
   $$("[data-pb]").forEach(b=>b.onclick=()=>planoB(b.dataset.pb));
   $$("[data-dup]").forEach(b=>b.onclick=async()=>{const f=await fonteDaProva(b.dataset.dup);if(f)editorDeFonte(f,"Cópia criada. Escolha a turma e a disciplina e salve.")});
   $$("[data-bco]").forEach(b=>b.onclick=async()=>{const f=await fonteDaProva(b.dataset.bco);if(f)guardarNoBanco(f)});
+  $$("[data-del]").forEach(b=>b.onclick=()=>excluirProva(PROVAS.find(p=>p.id===b.dataset.del)));
   const mudaStatus=async(id,st)=>{const p=PROVAS.find(x=>x.id===id),dur=p.duracaoMin??50;
     await db.collection("provas").doc(id).update(st==="aberta"?{status:"aberta",...janela(dur)}:{status:"encerrada",fechaEm:FV.delete()});
     await carregarTudo();render();toast(st==="aberta"?(dur>0?`Reaberta por ${dur} minutos`:"Prova reaberta"):"Prova encerrada: novos acessos e envios bloqueados")};
@@ -397,7 +444,7 @@ function desenharEditor(){
     ${ED.id&&ED.status==="aberta"?`<button class="btn" id="eEnc">Encerrar prova</button>`:""}
     ${ED.id&&ED.status==="encerrada"?`<button class="btn" id="eReab">Reabrir prova</button>`:""}
     ${ED.id?`<button class="btn" id="eLink">Copiar link</button><a class="btn" href="${esc(linkProva(ED.id))}" target="_blank" rel="noopener">Pré-visualizar</a>`:""}
-    ${ED.id&&ED.status==="rascunho"?`<button class="btn danger" id="eDel">Excluir prova</button>`:""}
+    ${ED.id?`<button class="btn danger" id="eDel">Excluir ${(ED.tipoAval||"Prova")==="Atividade"?"atividade":"prova"}</button>`:""}
   </div><p class="hint" style="margin-top:8px">Dica: use acento grave para código em linha, por exemplo \`&lt;h1&gt;\`. Em lacunas, escreva a resposta entre colchetes duplos: A tag [[a]] cria links. Respostas alternativas aceitas vão separadas por barra: [[logística|logistica reversa]].</p></section>`;
   ligarEditor();
 }
@@ -465,7 +512,25 @@ function ligarEditor(){
   $("#eEnc")?.addEventListener("click",()=>salvarProva("encerrada"));
   $("#eReab")?.addEventListener("click",()=>salvarProva("aberta"));
   $("#eLink")?.addEventListener("click",()=>copiar(linkProva(ED.id)));
-  $("#eDel")?.addEventListener("click",async()=>{if(!confirm("Excluir esta prova?"))return;await db.collection("provas").doc(ED.id).delete();await db.collection("gabaritos").doc(ED.id).delete();await carregarTudo();SUB=null;render();toast("Prova excluída")});
+  $("#eDel")?.addEventListener("click",()=>excluirProva(PROVAS.find(p=>p.id===ED.id)||{id:ED.id,titulo:ED.titulo,turmaId:ED.turmaId,tipoAval:ED.tipoAval,status:ED.status}));
+}
+
+/* exclui a prova ou atividade e tudo o que é dela: gabarito, entregas, recibos, rascunhos, fotos e correções */
+async function excluirProva(p){
+  if(!p)return;
+  const i=infoProva(p),tl=(p.tipoAval||"Prova").toLowerCase();
+  let msg=`Excluir ${tl==="atividade"?"a atividade":"a prova"} “${p.titulo}” (${turma(p.turmaId)?.nome||""})?`;
+  if(efStatus(p)==="aberta")msg+=`\n\nAtenção: ela está ABERTA agora. Alunos que estiverem fazendo perderão o acesso.`;
+  if(i.n){msg+=`\n\n${i.n} aluno(s) já entregaram. As respostas, notas, fotos anexadas e correções também serão apagadas e NÃO poderão ser recuperadas.\nSe precisar das notas, use antes “Resultados → Exportar Excel”.\n\nPara confirmar, digite EXCLUIR:`;
+    const r=prompt(msg);if(r===null)return;if(r.trim().toUpperCase()!=="EXCLUIR"){alert("Exclusão cancelada: a palavra digitada não confere.");return}}
+  else if(!confirm(msg+"\n\nNinguém entregou ainda. Esta ação não pode ser desfeita."))return;
+  toast("Excluindo…");
+  try{
+    const refs=[db.collection("provas").doc(p.id),db.collection("gabaritos").doc(p.id)];
+    for(const c of ["respostas","recibos","rascunhos","anexos","correcoes"]){try{const s=await db.collection(c).where("provaId","==",p.id).get();s.docs.forEach(d=>refs.push(d.ref))}catch(e){console.warn(c,e)}}
+    for(let k=0;k<refs.length;k+=400){const b=db.batch();refs.slice(k,k+400).forEach(r=>b.delete(r));await b.commit()}
+    await carregarTudo();await carregarRecibos();SUB=null;render();toast(`${tl==="atividade"?"Atividade excluída":"Prova excluída"}`);
+  }catch(e){alert("Não foi possível excluir: "+(e.code||e.message));await carregarTudo();render()}
 }
 function importarAntiga(txt){
   lerCabecalho();
