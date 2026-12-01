@@ -108,7 +108,9 @@ td.r,th.r{text-align:right}
 .anxg{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:8px}.anxi{height:200px;border:1px solid var(--line);border-radius:8px;background:#fff;padding:4px;cursor:zoom-in;display:flex;align-items:center;justify-content:center;overflow:hidden}.anxi img{max-width:100%;max-height:100%}
 .corr-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}.corr-fotos{position:sticky;top:8px;max-height:calc(100vh - 16px);overflow:auto;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--surface,#fff)}.anxi.grande{width:100%;height:auto;min-height:200px}.anxi.grande img{max-height:none;width:100%}
 @media (max-width:900px){.corr-grid{grid-template-columns:1fr}.corr-fotos{position:static;max-height:none}}
-.anx-zoom{position:fixed;inset:0;z-index:60;background:rgba(10,14,18,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px}.anx-zoom img{max-width:94vw;max-height:84vh;background:#fff;transition:transform .2s}
+.anx-zoom{position:fixed;inset:0;z-index:60;background:rgba(10,14,18,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px}tr.dup td{background:#FFF4F2}
+section.conf{border:2px solid #B9782A}section.conf select{max-width:240px}
+.anx-zoom img{max-width:94vw;max-height:84vh;background:#fff;transition:transform .2s}
 @media print{.anxi{height:auto;break-inside:avoid}.anxi img{max-height:none}}
 .ca.correta{background:var(--ok-bg)} .ca.marcada-errada{background:var(--bad-bg)}
 code{font-family:var(--mono);font-size:.88em;background:var(--sunk);border:1px solid var(--line);border-radius:4px;padding:0 4px}
@@ -210,7 +212,7 @@ let ultimoUso=Date.now();["click","keydown","touchstart"].forEach(ev=>document.a
 setInterval(()=>{if(auth.currentUser&&Date.now()-ultimoUso>30*60000)auth.signOut()},30000);
 
 let DIAG_FEITO=false;
-async function conferirRegras(){if(DIAG_FEITO)return;DIAG_FEITO=true;try{await db.collection("diag").doc("regras-v8").get()}catch{const d=document.createElement("div");d.setAttribute("role","alert");d.style.cssText="position:sticky;top:0;z-index:20;background:#a63a32;color:#fff;padding:10px 16px;font-weight:700;text-align:center";d.innerHTML="As regras do Firebase estão desatualizadas: a entrada por código, a conta pessoal e o envio de fotos do caderno não vão funcionar. Publique o firestore.rules novo (Firebase → Firestore Database → Regras → Publicar).";document.body.prepend(d)}}
+async function conferirRegras(){if(DIAG_FEITO)return;DIAG_FEITO=true;try{await db.collection("diag").doc("regras-v9").get()}catch{const d=document.createElement("div");d.setAttribute("role","alert");d.style.cssText="position:sticky;top:0;z-index:20;background:#a63a32;color:#fff;padding:10px 16px;font-weight:700;text-align:center";d.innerHTML="As regras do Firebase estão desatualizadas: a entrada por código, a conta pessoal e o envio de fotos do caderno não vão funcionar. Publique o firestore.rules novo (Firebase → Firestore Database → Regras → Publicar).";document.body.prepend(d)}}
 async function carregarTudo(){conferirRegras();
   const [e,t,d,p]=await Promise.all(["escolas","turmas","disciplinas","provas"].map(c=>db.collection(c).get()));
   const map=s=>s.docs.map(x=>({id:x.id,...x.data()}));
@@ -328,11 +330,12 @@ function linhaProva(p){
     <td>${sit}<div class="small muted">${p.bloquearCelular?"Só computador":"Celular liberado"}${p.vigiar?" · anticola":""}</div></td>
     <td class="r acoes"><button class="btn sm primary" data-res="${p.id}">Resultados</button> <button class="btn sm" data-ed="${p.id}">Editar</button> <button class="btn sm" data-lk="${p.id}">Copiar link</button>
       <details class="mais"><summary class="btn sm">Mais ▾</summary><div class="mais-m">
-        <button class="btn sm" data-dup="${p.id}">Duplicar para outra turma</button><button class="btn sm" data-pb="${p.id}">Plano B (offline)</button><button class="btn sm" data-bco="${p.id}">Guardar no banco</button><button class="btn sm danger" data-del="${p.id}">Excluir</button></div></details></td></tr>`;
+        <button class="btn sm" data-dup="${p.id}">Duplicar para outra turma</button><button class="btn sm" data-pb="${p.id}">Plano B (offline)</button><button class="btn sm" data-bco="${p.id}">Guardar no banco</button><button class="btn sm" data-mv="${p.id}">Mudar de turma</button><button class="btn sm danger" data-del="${p.id}">Excluir</button></div></details></td></tr>`;
 }
 function vProvas(){
   const ts=turmasAno();
   if(!RECIBOS_EM){carregarRecibos().then(()=>{if(VIEW==="provas"&&!SUB)render()})}
+  const semTurma=PROVAS.filter(p=>!turma(p.turmaId)&&(p.ano??ANO)===ANO);
   let ps=PROVAS.filter(p=>turma(p.turmaId)?.ano===ANO);
   if(FILTRO.escola)ps=ps.filter(p=>p.escolaId===FILTRO.escola);
   if(FILTRO.turma)ps=ps.filter(p=>p.turmaId===FILTRO.turma);
@@ -344,7 +347,15 @@ function vProvas(){
   const grupos=ts.filter(t=>ps.some(p=>p.turmaId===t.id)).map(t=>({t,ps:ps.filter(p=>p.turmaId===t.id).sort((a,b)=>(msDe(b.abertaEm)||msDe(b.atualizadoEm))-(msDe(a.abertaEm)||msDe(a.atualizadoEm)))}));
   const filtrando=!!(FILTRO.turma||FILTRO.busca||FILTRO.disc||FILTRO.tipo);
   const aberto=g=>filtrando||grupos.length===1||(g.t.id in GRUPOS_ABERTOS?GRUPOS_ABERTOS[g.t.id]:g.ps.some(p=>efStatus(p)==="aberta"));
+  const sugs=semTurma.map(p=>({p,d:discSugerida(p)}));
   $("#view").innerHTML=`
+  ${semTurma.length?`<section class="panel conf"><div class="panel-h"><div><h2>⚠ Avaliações sem turma (${semTurma.length})</h2>
+    <p class="small muted">A turma destas avaliações foi apagada ou recriada no cadastro, por isso elas ficaram soltas. ${sugs.some(x=>x.d)?"Onde o sistema achou uma turma com o mesmo nome, ela já está marcada.":""} Confira e clique em <b>Ajustar</b>.</p></div>
+    <button class="btn primary" id="stAjustar">Ajustar</button></div>
+    <div class="tw"><table><thead><tr><th>Avaliação</th><th>Turma antiga</th><th class="r">Entregas</th><th>Colocar em</th></tr></thead><tbody>
+    ${sugs.map((x,k)=>`<tr><td><b>${esc(x.p.titulo)}</b><br><span class="small muted">${esc(x.p.tipoAval||"Prova")} · ${esc(x.p.disciplinaNome||"")}</span></td><td>${esc(x.p.turmaNome||"(sem nome)")}</td><td class="r num">${infoProva(x.p).n}</td>
+      <td><select data-st="${k}" aria-label="Turma e disciplina para ${esc(x.p.titulo)}"><option value="">Deixar como está</option>${opcoesDisc(x.d?.id)}</select></td></tr>`).join("")}
+    </tbody></table></div></section>`:""}
   ${semCad?`<div class="alert">Para criar provas, cadastre em <b>Cadastros</b>: a escola, a turma (com os alunos) e a disciplina.</div>`:""}
   <section class="panel">
     <div class="panel-h"><h2>Provas e atividades de ${ANO}</h2><button class="btn primary" id="nProva" ${semCad?"disabled":""}>Nova prova</button></div>
@@ -378,6 +389,12 @@ function vProvas(){
   $$("[data-dup]").forEach(b=>b.onclick=async()=>{const f=await fonteDaProva(b.dataset.dup);if(f)editorDeFonte(f,"Cópia criada. Escolha a turma e a disciplina e salve.")});
   $$("[data-bco]").forEach(b=>b.onclick=async()=>{const f=await fonteDaProva(b.dataset.bco);if(f)guardarNoBanco(f)});
   $$("[data-del]").forEach(b=>b.onclick=()=>excluirProva(PROVAS.find(p=>p.id===b.dataset.del)));
+  $$("[data-mv]").forEach(b=>b.onclick=()=>mudarTurma(PROVAS.find(p=>p.id===b.dataset.mv)));
+  $("#stAjustar")?.addEventListener("click",async()=>{
+    const ops=[];$$("[data-st]").forEach(sel=>{if(sel.value)ops.push({p:sugs[+sel.dataset.st].p,d:sel.value})});
+    if(!ops.length){toast("Escolha a turma de pelo menos uma avaliação.");return}
+    toast("Ajustando…");let ok=0;for(const o of ops){if(await moverProva(o.p,o.d,true))ok++}
+    await carregarTudo();render();toast(`${ok} avaliação(ões) ajustada(s)`)});
   const mudaStatus=async(id,st)=>{const p=PROVAS.find(x=>x.id===id),dur=p.duracaoMin??50;
     await db.collection("provas").doc(id).update(st==="aberta"?{status:"aberta",...janela(dur)}:{status:"encerrada",fechaEm:FV.delete()});
     await carregarTudo();render();toast(st==="aberta"?(dur>0?`Reaberta por ${dur} minutos`:"Prova reaberta"):"Prova encerrada: novos acessos e envios bloqueados")};
@@ -532,6 +549,33 @@ async function excluirProva(p){
     await carregarTudo();await carregarRecibos();SUB=null;render();toast(`${tl==="atividade"?"Atividade excluída":"Prova excluída"}`);
   }catch(e){alert("Não foi possível excluir: "+(e.code||e.message));await carregarTudo();render()}
 }
+
+/* ---------- turma das avaliações ---------- */
+function opcoesDisc(sel){return turmasAno().map(t=>{const ds=DISC.filter(d=>d.turmaId===t.id);return ds.length?`<optgroup label="${esc(t.nome)}">${ds.map(d=>`<option value="${d.id}" ${d.id===sel?"selected":""}>${esc(t.nome)} · ${esc(d.nome)}</option>`).join("")}</optgroup>`:""}).join("")}
+/* turma de mesmo nome (e, se houver, disciplina de mesmo nome) no ano da avaliação */
+function discSugerida(p){const n=x=>String(x||"").trim().toLowerCase();const ts=turmasAno().filter(t=>n(t.nome)===n(p.turmaNome));if(!ts.length)return null;
+  const ds=DISC.filter(d=>ts.some(t=>t.id===d.turmaId));return ds.find(d=>n(d.nome)===n(p.disciplinaNome))||ds[0]||null}
+async function moverProva(p,discId,silencioso){
+  const d=disc(discId),t=d&&turma(d.turmaId),e=t&&escola(t.escolaId);if(!d||!t){alert("Escolha uma turma e disciplina válidas.");return false}
+  try{
+    const b=db.batch();
+    b.update(db.collection("provas").doc(p.id),{disciplinaId:d.id,turmaId:t.id,escolaId:t.escolaId,disciplinaNome:d.nome,turmaNome:t.nome,escolaNome:e?.nome||"",ano:t.ano});
+    const g=await db.collection("gabaritos").doc(p.id).get();
+    if(g.exists&&g.data().fonte){try{const f=JSON.parse(g.data().fonte);f.disciplinaId=d.id;b.update(db.collection("gabaritos").doc(p.id),{fonte:JSON.stringify(f)})}catch{}}
+    await b.commit();return true;
+  }catch(err){if(!silencioso)alert("Não foi possível mudar a turma: "+(err.code||err.message));else console.warn(p.id,err);return false}
+}
+async function mudarTurma(p){
+  if(!p)return;const i=infoProva(p);
+  const w=document.createElement("div");w.className="anx-zoom";w.style.background="rgba(10,14,18,.6)";
+  w.innerHTML=`<div class="panel" style="max-width:520px;width:100%;margin:0"><h2 style="margin-bottom:6px">Mudar de turma</h2>
+    <p class="small muted"><b>${esc(p.titulo)}</b><br>Hoje: ${esc(turma(p.turmaId)?.nome||p.turmaNome||"sem turma")} · ${esc(disc(p.disciplinaId)?.nome||p.disciplinaNome||"")}</p>
+    ${i.n?`<div class="alert">${i.n} aluno(s) já entregaram. As entregas continuam guardadas, mas nos Resultados só aparecem ligadas aos alunos que estiverem na lista da nova turma. Para aplicar a mesma avaliação em outra turma, use “Duplicar para outra turma”.</div>`:""}
+    <label class="f">Nova turma e disciplina<select id="mvSel"><option value="">Escolha…</option>${opcoesDisc("")}</select></label>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="mvCan">Cancelar</button><button class="btn primary" id="mvOk">Mudar</button></div></div>`;
+  document.body.appendChild(w);const fim=()=>w.remove();w.querySelector("#mvCan").onclick=fim;
+  w.querySelector("#mvOk").onclick=async()=>{const v=w.querySelector("#mvSel").value;if(!v)return;if(await moverProva(p,v)){fim();await carregarTudo();render();toast("Turma alterada")}};
+}
 function importarAntiga(txt){
   lerCabecalho();
   let qs=null,tit=null,meta={};
@@ -649,7 +693,7 @@ async function verificarSistema(t){
   const passo=(t)=>{const p={t,ok:null,d:""};passos.push(p);mostra();return p};
   const fim=(p,ok,d)=>{p.ok=ok;p.d=d||"";mostra();return ok};
   let p=passo("Regras do Firebase atualizadas");
-  try{await db.collection("diag").doc("regras-v8").get();fim(p,true,"As regras novas estão publicadas.")}
+  try{await db.collection("diag").doc("regras-v9").get();fim(p,true,"As regras novas estão publicadas.")}
   catch(e){fim(p,false,"As regras publicadas no Firebase são antigas. Abra o Firebase → Firestore Database → Regras, apague tudo, cole o conteúdo do arquivo <b>firestore.rules</b> e clique em <b>Publicar</b>. Se aparecer erro em vermelho ao publicar, mande um print.");return}
   const cods=t.codigos||{},emails=Object.keys(cods);
   p=passo("Códigos gerados para a turma");
@@ -817,13 +861,71 @@ async function resultados(p){
   const porUid=new Map(rasc.docs.map(d=>[d.data().uid,d.data()]));
   const prova=PROVAS.find(x=>x.id===p.id)||p,gab=JSON.parse(g.data()?.gabarito||"[]");
   const envios=rs.docs.map(d=>({id:d.id,...d.data()}));
-  const t=turma(prova.turmaId),porEmail=new Map(envios.map(e=>[e.email,e]));
-  const linhas=(t?.alunos||[]).map(a=>({aluno:a,envio:porEmail.get(a.email)||null}));
-  envios.filter(e=>!(t?.emails||[]).includes(e.email)).forEach(e=>linhas.push({aluno:{nome:e.nome||e.email,email:e.email},envio:e,fora:true}));
+  /* cada entrega é ligada ao aluno da lista pelo e-mail (sem diferença de maiúsculas/espaços);
+     se um aluno tiver mais de uma entrega (ex.: por código e por Google), todas aparecem, sinalizadas */
+  const t=turma(prova.turmaId),nE=x=>String(x||"").trim().toLowerCase();
+  const porEmail=new Map();envios.sort((a,b)=>msDe(a.enviadoEm)-msDe(b.enviadoEm)).forEach(e=>{const k=nE(e.email);if(!porEmail.has(k))porEmail.set(k,[]);porEmail.get(k).push(e)});
+  const linhas=[],listados=new Set();
+  (t?.alunos||[]).forEach(a=>{const k=nE(a.email);listados.add(k);const es=porEmail.get(k)||[];
+    if(!es.length)linhas.push({aluno:a,envio:null});else es.forEach((e,n)=>linhas.push({aluno:a,envio:e,dup:es.length>1?n+1:0,dupTot:es.length}))});
+  envios.filter(e=>!listados.has(nE(e.email))).forEach(e=>linhas.push({aluno:{nome:e.nome||e.email,email:e.email},envio:e,fora:true}));
   linhas.forEach(l=>{if(l.envio){l.marcas=MARCAS.get(l.envio.id)||{};l.c=corrigir(prova,gab,l.envio,l.marcas)}});
   /* atividades em andamento (rascunho salvo na nuvem) */
-  rasc.docs.forEach(d=>{const x=d.data(),l=linhas.find(l=>l.aluno.email===x.email);if(l){if(!l.envio)l.rasc=x}else linhas.push({aluno:{nome:x.nome||x.email,email:x.email},envio:null,rasc:x,fora:true})});
+  rasc.docs.forEach(d=>{const x=d.data(),l=linhas.find(l=>nE(l.aluno.email)===nE(x.email));if(l){if(!l.envio)l.rasc=x}else linhas.push({aluno:{nome:x.nome||x.email,email:x.email},envio:null,rasc:x,fora:true})});
   RES={prova,gab,linhas};desenharResultados();
+}
+/* mostra por onde a entrega foi feita e avisa quando algo não bate */
+function comoEntrou(l){const e=l.envio,ida=e.id.slice(RES.prova.id.length+1),cod=/^[A-Z0-9]{5,12}$/.test(ida)&&!/[a-z]/.test(ida);
+  const nomeE=String(e.nome||"").trim(),nomeL=String(l.aluno.nome||"").trim(),difNome=!l.fora&&nomeE&&nomeE.toLowerCase()!==nomeL.toLowerCase();
+  return `<div class="small" style="margin-top:2px">${cod?`<span class="pill">código ${esc(ida)}</span>`:`<span class="pill">Google</span>`}${difNome?` <span style="color:#B9782A;font-weight:700">⚠ nome na entrada: ${esc(nomeE)}</span>`:""}${l.dup?` <span style="color:var(--bad);font-weight:700">⚠ ${l.dup}ª de ${l.dupTot} entregas deste aluno</span>`:""}${e.reatribuidoDe?` <span class="muted">· reatribuída (era ${esc(e.reatribuidoDe)})</span>`:""}</div>`}
+/* ---------- conferência rápida das entregas suspeitas ---------- */
+const semAc=x=>String(x||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().replace(/[^a-z ]/g," ").replace(/\s+/g," ").trim();
+const PREP=new Set(["da","de","do","das","dos","e"]);
+/* nota de 0 a 1 para o quanto dois nomes parecem ser da mesma pessoa */
+function pareceNome(a,b){const A=semAc(a).split(" ").filter(w=>w&&!PREP.has(w)),B=semAc(b).split(" ").filter(w=>w&&!PREP.has(w));if(!A.length||!B.length)return 0;
+  if(A.join(" ")===B.join(" "))return 1;if(A[0]!==B[0])return 0;const comum=A.filter(w=>B.includes(w)).length;return comum>=2?0.6+0.4*comum/Math.max(A.length,B.length):0.3}
+function suspeitas(){
+  const {prova,linhas}=RES,al=turma(prova.turmaId)?.alunos||[],nE=x=>String(x||"").trim().toLowerCase();
+  const comEnvio=new Set(linhas.filter(l=>l.envio&&!l.fora).map(l=>nE(l.aluno.email)));
+  const out=[];
+  linhas.forEach(l=>{if(!l.envio||l.envio.reatribuidoDe)return;const e=l.envio,nomeE=String(e.nome||"").trim();
+    let motivo="",sug=null;
+    if(l.fora){motivo="conta fora da lista";}
+    else if(nomeE&&semAc(nomeE)!==semAc(l.aluno.nome)&&pareceNome(nomeE,l.aluno.nome)<0.6){motivo="nome diferente do da lista";}
+    else if(l.dup){motivo=`${l.dup}ª de ${l.dupTot} entregas do mesmo aluno`;}
+    if(!motivo)return;
+    /* sugestão: aluno da lista com nome parecido com o nome usado na entrada (preferindo quem ainda não entregou) */
+    let melhor=null,nota=0;al.forEach(a=>{let n=pareceNome(nomeE,a.nome);if(n&&!comEnvio.has(nE(a.email)))n+=0.05;if(n>nota){nota=n;melhor=a}});
+    if(melhor&&nota>=0.6&&nE(melhor.email)!==nE(e.email))sug=melhor;
+    out.push({l,motivo,sug});
+  });
+  return out;
+}
+function painelConferencia(){
+  const sus=suspeitas();if(!sus.length)return "";
+  const al=(turma(RES.prova.turmaId)?.alunos||[]).slice().sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR"));
+  const nSug=sus.filter(x=>x.sug).length;
+  return `<section class="panel noprint conf"><div class="panel-h"><div><h2>⚠ Conferir entregas (${sus.length})</h2>
+    <p class="small muted">Entregas feitas em conta fora da lista, com nome diferente ou repetidas. ${nSug?`Para <b>${nSug}</b> delas o sistema encontrou o aluno pelo nome e já deixou marcado.`:"Escolha o aluno certo em cada linha."} Confira e clique em <b>Salvar</b>: tudo de uma vez.</p></div>
+    <div class="row"><button class="btn primary" id="cfSalvar">Salvar</button></div></div>
+    <div class="tw"><table><thead><tr><th>Entrega</th><th>Motivo</th><th class="r">Nota</th><th>É do aluno</th></tr></thead><tbody>
+    ${sus.map((x,k)=>{const e=x.l.envio;return `<tr><td><b>${esc(e.nome||"(sem nome)")}</b><br><span class="small muted">${esc(e.email)} · ${esc(fmtData(e.enviadoEm))}</span></td>
+      <td class="small">${esc(x.motivo)}${x.sug?`<br><span style="color:var(--ok);font-weight:700">sugestão pelo nome</span>`:""}</td><td class="r num">${nf1(x.l.c.nota)}</td>
+      <td><select data-cf="${k}" aria-label="Dono da entrega de ${esc(e.nome||e.email)}"><option value="">Manter como está</option>${al.map(a=>`<option value="${esc(a.email)}" ${x.sug&&x.sug.email===a.email?"selected":""}>${esc(a.nome)}</option>`).join("")}<option value="__del">Apagar esta entrega (duplicada)</option></select></td></tr>`}).join("")}
+    </tbody></table></div></section>`;
+}
+async function salvarConferencia(){
+  const sus=suspeitas(),al=turma(RES.prova.turmaId)?.alunos||[];const ops=[];
+  $$("[data-cf]").forEach(sel=>{const x=sus[+sel.dataset.cf];if(!x||!sel.value)return;ops.push({x,v:sel.value})});
+  if(!ops.length){toast("Nada para salvar.");return}
+  const apagar=ops.filter(o=>o.v==="__del").length;
+  if(apagar&&!confirm(`${apagar} entrega(s) duplicada(s) serão apagadas (a resposta e a nota delas somem). Continuar?`))return;
+  const b=db.batch();
+  ops.forEach(({x,v})=>{const ref=db.collection("respostas").doc(x.l.envio.id);
+    if(v==="__del"){b.delete(ref);b.delete(db.collection("recibos").doc(x.l.envio.id))}
+    else{const a=al.find(a=>a.email===v);if(a)b.update(ref,{email:a.email,nome:a.nome,reatribuidoDe:x.l.envio.email,reatribuidoEm:FV.serverTimestamp()})}});
+  try{await b.commit();toast(`${ops.length} entrega(s) ajustada(s)`);await resultados(RES.prova)}
+  catch(e){alert(e.code==="permission-denied"?"As regras do Firebase ainda não permitem esse ajuste. Publique o firestore.rules novo (v9) e tente de novo.":"Não foi possível salvar: "+(e.code||e.message))}
 }
 function desenharResultados(){
   const {prova,linhas}=RES,env=linhas.filter(l=>l.envio),notas=env.map(l=>l.c.nota);
@@ -840,8 +942,9 @@ function desenharResultados(){
       <div class="kpi"><div class="k">Maior nota</div><div class="v">${notas.length?nf1(Math.max(...notas)):"–"}</div></div>
       <div class="kpi"><div class="k">Menor nota</div><div class="v">${notas.length?nf1(Math.min(...notas)):"–"}</div></div>
     </div>
+    </section>${painelConferencia()}<section class="panel">
     <div class="tw"><table><thead><tr><th>Aluno</th><th>Situação</th><th>Enviado em</th><th class="r">Saídas</th><th class="r">Acertos</th><th class="r">Nota</th><th></th></tr></thead><tbody>
-    ${linhas.map((l,i)=>`<tr><td>${esc(l.aluno.nome)}<br><span class="small muted">${esc(l.aluno.email)}${l.fora?" · conta pessoal (fora da lista)":""}</span></td>
+    ${linhas.map((l,i)=>`<tr${l.dup?' class="dup"':""}><td>${esc(l.aluno.nome)}<br><span class="small muted">${esc(l.aluno.email)}${l.fora?" · conta pessoal (fora da lista)":""}</span>${l.envio?comoEntrou(l):""}</td>
       <td>${l.envio?'<span class="pill aberta">Enviou</span>':l.rasc?`<span class="pill" style="background:var(--warn-bg);border-color:#B9782A">Em andamento</span><br><span class="small muted">${l.rasc.respondidas}/${l.rasc.total} respondidas${l.rasc.salvoEm?" · salvo "+fmtData(l.rasc.salvoEm):""}</span>`:'<span class="pill">Pendente</span>'}</td>
       <td class="small">${l.envio?esc(fmtData(l.envio.enviadoEm)):""}</td>
       <td class="r num">${l.envio?(l.c.oc.saidas||l.c.oc.tent?`${l.c.oc.saidas?`<span style="color:var(--bad);font-weight:700">${l.c.oc.saidas}</span>`:"0"}${l.c.oc.reinicios?`<br><span class="small">${l.c.oc.reinicios} reinício(s)</span>`:""}${l.c.oc.tent?`<br><span class="small" style="color:#B9782A">${l.c.oc.tent} tentativa(s)</span>`:""}`:"0"):""}</td>
@@ -854,6 +957,7 @@ function desenharResultados(){
   $("#rAtual").onclick=()=>resultados(RES.prova);
   $$("[data-ver]").forEach(b=>b.onclick=()=>verAluno(+b.dataset.ver));
   $("#rXls").onclick=exportarNotas;
+  $("#cfSalvar")?.addEventListener("click",salvarConferencia);
   $("#rPdfAll").onclick=()=>pdfProvas(RES.linhas.filter(l=>l.envio),`${RES.prova.titulo} - ${RES.prova.turmaNome}`);
 }
 function corrigidaHTML(l,edit){
@@ -887,6 +991,18 @@ function ligarAnexos(raiz){
       w.querySelectorAll("[data-g]").forEach(x=>x.onclick=()=>{ang+=+x.dataset.g;im.style.transform=`rotate(${ang}deg)`});const fz=()=>{w.remove();document.removeEventListener("keydown",k)};const k=e=>{if(e.key==="Escape")fz()};
       w.querySelector("[data-fz]").onclick=fz;w.onclick=e=>{if(e.target===w)fz()};document.addEventListener("keydown",k);document.body.appendChild(w)}});
 }
+async function reatribuir(l){
+  const t=turma(RES.prova.turmaId),al=(t?.alunos||[]).slice().sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR"));
+  const w=document.createElement("div");w.className="anx-zoom";w.style.background="rgba(10,14,18,.6)";
+  w.innerHTML=`<div class="panel" style="max-width:520px;width:100%;margin:0"><h2 style="margin-bottom:6px">De quem é esta entrega?</h2>
+    <p class="small muted">Hoje está no nome de <b>${esc(l.aluno.nome)}</b> (${esc(l.envio.email)}). Escolha o aluno correto da lista. As respostas e a nota não mudam; só o dono da entrega.</p>
+    <label class="f">Aluno correto<select id="raSel"><option value="">Escolha…</option>${al.map((a,k)=>`<option value="${k}">${esc(a.nome)} · ${esc(a.email)}</option>`).join("")}</select></label>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="raCan">Cancelar</button><button class="btn primary" id="raOk">Reatribuir</button></div></div>`;
+  document.body.appendChild(w);const fim=()=>w.remove();w.querySelector("#raCan").onclick=fim;
+  w.querySelector("#raOk").onclick=async()=>{const k=w.querySelector("#raSel").value;if(k==="")return;const a=al[+k];
+    try{await db.collection("respostas").doc(l.envio.id).update({email:a.email,nome:a.nome,reatribuidoDe:l.envio.email,reatribuidoEm:FV.serverTimestamp()});fim();toast(`Entrega reatribuída a ${a.nome}`);await resultados(RES.prova)}
+    catch(e){alert(e.code==="permission-denied"?"As regras do Firebase ainda não permitem reatribuir. Publique o firestore.rules novo (v9) e tente de novo.":"Não foi possível reatribuir: "+(e.code||e.message))}};
+}
 function verAluno(i){
   const l=RES.linhas[i];
   SUB=()=>verAluno(i);
@@ -894,7 +1010,7 @@ function verAluno(i){
     <button class="btn" id="aVoltar">← Resultados</button>
     <button class="btn primary" id="aShow">Mostrar ao aluno</button>
     <button class="btn" id="aPdf">Baixar PDF</button>
-    <button class="btn danger" id="aRefazer">Permitir refazer</button></div>${prova_temCaderno()?'<p class="hint noprint">Olhe as fotos do caderno e marque cada questão como Certa, Parcial ou Errada. A nota é salva na hora.</p>':""}${fotosLado(l)?`<div class="corr-grid"><div>${corrigidaHTML(l,true)}</div><aside class="corr-fotos" aria-label="Fotos do caderno"><div class="small muted" style="margin-bottom:6px">Fotos do caderno (role aqui; clique para ampliar e girar)</div>${fotosLado(l).map((id,k)=>`<div class="small" style="margin-top:8px"><b>Página ${k+1}</b></div><button class="anxi grande" data-anx="${esc(id)}" aria-label="Página ${k+1}"><span class="small muted">carregando…</span></button>`).join("")}</aside></div>`:corrigidaHTML(l,true)}`;
+    <button class="btn danger" id="aRefazer">Permitir refazer</button> <button class="btn" id="aReat" title="Use quando a entrega foi feita na conta ou no código de outro aluno">Esta entrega é de outro aluno</button></div>${prova_temCaderno()?'<p class="hint noprint">Olhe as fotos do caderno e marque cada questão como Certa, Parcial ou Errada. A nota é salva na hora.</p>':""}${fotosLado(l)?`<div class="corr-grid"><div>${corrigidaHTML(l,true)}</div><aside class="corr-fotos" aria-label="Fotos do caderno"><div class="small muted" style="margin-bottom:6px">Fotos do caderno (role aqui; clique para ampliar e girar)</div>${fotosLado(l).map((id,k)=>`<div class="small" style="margin-top:8px"><b>Página ${k+1}</b></div><button class="anxi grande" data-anx="${esc(id)}" aria-label="Página ${k+1}"><span class="small muted">carregando…</span></button>`).join("")}</aside></div>`:corrigidaHTML(l,true)}`;
   ligarAnexos($("#view"));
   $$("[data-marca]").forEach(b=>b.onclick=async()=>{
     const qi=+b.dataset.marca,v=b.dataset.v,m={...(l.marcas||{})};if(v==="x")delete m[qi];else m[qi]=+v;
@@ -903,6 +1019,7 @@ function verAluno(i){
     catch(e){alert("Não consegui salvar a correção: "+(e.code||e.message));$$("[data-marca]").forEach(x=>x.disabled=false)}
   });
   $("#aVoltar").onclick=()=>{SUB=()=>desenharResultados();desenharResultados()};
+  $("#aReat").onclick=()=>reatribuir(l);
   $("#aShow").onclick=()=>{$("#showBody").innerHTML=corrigidaHTML(l);ligarAnexos($("#showBody"));$("#show").hidden=false;$("#bFecharShow").focus()};
   $("#aPdf").onclick=()=>pdfProvas([l],`${RES.prova.titulo} - ${l.aluno.nome}`);
   $("#aRefazer").onclick=async()=>{

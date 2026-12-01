@@ -273,7 +273,8 @@ async function iniciar(){
   await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION).catch(()=>{});
   if(!PROVA_ID){tela(`<div class="card"><h1>Link incompleto</h1><p>Abra a prova pelo link enviado pelo professor.</p></div>`);return}
   auth.onAuthStateChanged(async u=>{
-    if(!u){USER=null;if(!LOGANDO)telaLogin();return}
+    if(!u){USER=null;if(FICAR_NA_TELA)return;if(!LOGANDO)telaLogin();return}
+    FICAR_NA_TELA=false;
     if(u.isAnonymous){
       if(LOGANDO)return;
       let s=null;try{s=await db.collection("sessoes").doc(u.uid).get()}catch{}
@@ -284,7 +285,10 @@ async function iniciar(){
   });
 }
 /* ---------- entrada por código de acesso individual (sem conta Google) ---------- */
-let LOGANDO=false;
+let LOGANDO=false,FICAR_NA_TELA=false;
+/* encerra a conta deste navegador sem trocar a tela (o próximo aluno do mesmo computador entra do zero) */
+async function encerrarSessao(){FICAR_NA_TELA=true;try{await auth.signOut()}catch{}}
+function proximoAluno(){FICAR_NA_TELA=false;USER=null;PROVA=null;telaLogin()}
 const usuarioDeSessao=(u,s)=>({uid:u.uid,email:s.aluno,displayName:s.nome,idAluno:s.codigo,anon:true});
 const normCodigo=c=>String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 function telaLogin(msg){msg=msg||LOGIN_MSG;LOGIN_MSG="";
@@ -309,6 +313,7 @@ async function entrarCodigo(valor){
   if(codigo.length<5){telaLogin("Digite o código completo, como está na tirinha.");return}
   b.disabled=true;b.textContent="Entrando…";LOGANDO=true;
   try{
+    if(auth.currentUser){try{await auth.signOut()}catch{}}
     let cred;try{cred=await auth.signInAnonymously()}catch(e){throw {etapa:"E1",e}}const u=cred.user;
     let a;try{a=await db.collection("acessos").doc(codigo).get()}catch(e){throw {etapa:"E2",e}}
     if(!a.exists){LOGANDO=false;await auth.signOut().catch(()=>{});telaLogin("Código não encontrado. Confira as letras e os números (o código não usa a letra O nem o número 0, nem I e 1).");return}
@@ -320,6 +325,7 @@ async function entrarCodigo(valor){
 }
 async function entrar(){
   const p=new firebase.auth.GoogleAuthProvider();p.setCustomParameters({prompt:"select_account"});
+  if(auth.currentUser){LOGANDO=true;try{await auth.signOut()}catch{}LOGANDO=false}
   try{await auth.signInWithPopup(p)}
   catch(e){
     if(e.code==="auth/popup-blocked"||e.code==="auth/operation-not-supported-in-this-environment"){try{await auth.signInWithRedirect(p);return}catch{}}
@@ -329,6 +335,23 @@ async function entrar(){
 }
 async function sair(){try{await auth.signOut()}catch{}}
 
+/* o aluno confirma quem é antes de começar: evita fazer a prova na conta de outro colega */
+function confirmarIdentidade(){
+  const k=`conf_${PROVA_ID}_${USER.uid}`;try{if(sessionStorage.getItem(k))return Promise.resolve(true)}catch{}
+  return new Promise(res=>{
+    tela(`<div class="card center"><h1>Confirme os seus dados</h1>
+      <p class="muted">${esc(PROVA.titulo||"")}</p>
+      <div style="display:inline-block;text-align:left;border:2px solid var(--line);border-radius:12px;padding:14px 20px;margin:8px 0 14px;font-size:1.1rem">
+        <div><b>Nome:</b> ${esc(USER.displayName||"(sem nome)")}</div>
+        <div><b>${USER.anon?"E-mail da lista":"Conta Google"}:</b> ${esc(USER.email||"")}</div>
+        ${USER.anon?`<div><b>Código:</b> <span style="font-family:monospace;letter-spacing:.1em">${esc(USER.idAluno)}</span></div>`:""}</div>
+      <p><b>Este é você?</b> A ${tl()} fica registrada neste nome.</p>
+      <div class="acts" style="justify-content:center"><button class="btn" id="bNaoSou">Não sou eu</button><button class="btn primary" id="bSouEu">Sim, sou eu</button></div>
+      ${USER.anon?"":`<p class="small muted" style="margin-top:12px">Se o computador abriu com a conta de outra pessoa, clique em “Não sou eu” e entre com a sua.</p>`}</div>`);
+    $("#bSouEu").onclick=()=>{try{sessionStorage.setItem(k,"1")}catch{}res(true)};
+    $("#bNaoSou").onclick=async()=>{res(false);LOGANDO=true;try{await auth.signOut()}catch{}LOGANDO=false;USER=null;telaLogin("Entre com o SEU código ou a SUA conta Google.")};
+  });
+}
 async function abrir(){
   tela(`<div class="card center"><p class="muted">Abrindo…</p></div>`);
   PREVIEW=(window.PROFESSOR_EMAILS||[PROFESSOR_EMAIL]).map(e=>String(e).toLowerCase()).includes((USER.email||"").toLowerCase());
@@ -353,6 +376,7 @@ async function abrir(){
     $("#bSair").onclick=sair;return;
   }
   if(temAnexo())PROVA.vigiar=false; /* a câmera do celular tira da tela cheia: com anexo, sem anticola */
+  if(!PREVIEW&&!(await confirmarIdentidade()))return;
   ST=carregar();
   if(NUVEM()){try{const r=await rascRef().get();if(r.exists){const n=JSON.parse(r.data().estado||"null");if(n&&Array.isArray(n.resp)&&n.resp.length===PROVA.questoes.length&&(n.salvoLocal||0)>(ST.salvoLocal||0)){ST=n;setTimeout(()=>avisoNuvem("Continuando de onde você parou."),400)}nuvemOk=r.data().salvoEm?.toDate?.()||null}}catch{}}
   ORDEM=ordem(ST.seed);QORD=qordem(ST.seed);TELA=typeof ST.tela==="number"?ST.tela:0;
@@ -368,9 +392,10 @@ function enviada(ts,auto){
     <div class="big-ok" aria-hidden="true">✓</div>
     <h1>${PROVA?tu():"Avaliação"} ${PROVA&&temAnexo()?"entregue":"enviada"}, aguardando correção</h1>
     ${auto?`<p class="alert">O tempo terminou e suas respostas foram enviadas automaticamente.</p>`:""}${quando?`<p class="muted">Enviada em ${esc(quando)}.</p>`:""}
-    <p>Você já pode fechar esta página.</p>
-    <p><button class="btn" id="bSair">Sair da conta</button></p></div>`);
-  $("#bSair").onclick=sair;
+    <p>Você já pode fechar esta página. Por segurança, você foi desconectado deste computador.</p>
+    <p><button class="btn" id="bProxAluno">Entrar com outro aluno</button></p></div>`);
+  $("#bProxAluno").onclick=proximoAluno;
+  if(!PREVIEW)encerrarSessao();
 }
 
 /* ---------- telas da prova ---------- */
