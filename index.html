@@ -105,9 +105,20 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--surface)
 dialog::backdrop{background:rgba(10,15,20,.5)}
 .acts{display:flex;gap:10px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
 .preview{background:#7a4ea3;color:#fff;text-align:center;padding:8px;font-weight:700;font-size:.9rem}
+
+/* visual corporativo (mesmo padrão do painel), mantendo letras grandes */
+:root{--paper:#EEF1F5;--surface:#FFFFFF;--sunk:#F4F6F9;--ink:#1F2933;--muted:#5B6B7A;--line:#C9D3DE;--accent:#1B4F86;--accent-ink:#FFFFFF;--ok:#2E7D4F;--bad:#B3261E;--warn-bg:#FDF3E1;--sel:#E8F0F9;
+  --font:"Segoe UI",Roboto,"Helvetica Neue",Arial,system-ui,sans-serif;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--paper:#EEF1F5;--surface:#FFFFFF;--sunk:#F4F6F9;--ink:#1F2933;--muted:#5B6B7A;--line:#C9D3DE;--accent:#1B4F86;--accent-ink:#FFFFFF;--ok:#2E7D4F;--bad:#B3261E;--warn-bg:#FDF3E1;--sel:#E8F0F9;color-scheme:light}}
+.appbar{background:var(--accent);color:#fff;height:46px;display:flex;align-items:center;gap:10px;padding:0 18px;font-weight:600;font-size:1rem}
+.appbar .ab-ic{font-size:1.25rem;line-height:1}.appbar .ab-sub{font-weight:400;opacity:.8;font-size:.85rem}
+.card{border-radius:4px;border-color:var(--line)}.card.center{border-top:4px solid var(--accent)}
+.btn{border-radius:4px;font-weight:600}.btn.primary:hover{background:#163f6b;border-color:#163f6b}
+h1{color:#17375a;font-weight:600}h2{color:#17375a;font-weight:600}
 </style>
 </head>
 <body>
+<header class="appbar" role="banner">Avaliações Online <span class="ab-sub">· área do aluno</span></header>
 <div class="preview" id="preview" hidden>Pré-visualização do professor: tudo funciona como para o aluno (inclusive o anticola), mas o envio está desativado.</div>
 <main class="wrap" id="app" aria-live="polite">
   <div class="card center"><p class="muted">Carregando…</p></div>

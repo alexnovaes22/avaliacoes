@@ -7,6 +7,7 @@
 <title>Painel de Provas</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -141,6 +142,76 @@ dialog.bq::backdrop{background:rgba(10,15,20,.5)}
 .toast{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:9px 18px;border-radius:999px;font-weight:700;z-index:200;font-size:.9rem}
 @media (max-width:640px){main{padding:14px 10px 80px}header.top{padding-left:12px;padding-right:12px}}
 @media print{header.top,.noprint{display:none!important}}
+
+/* ===================== visual corporativo ===================== */
+:root{--paper:#EEF1F5;--surface:#FFFFFF;--sunk:#F4F6F9;--ink:#1F2933;--muted:#5B6B7A;--line:#C9D3DE;--line2:#E3E8EE;
+  --accent:#1B4F86;--accent-2:#2C66A3;--accent-bg:#E8F0F9;--accent-ink:#FFFFFF;--ok:#2E7D4F;--ok-bg:#E6F4EA;--bad:#B3261E;--bad-bg:#FBE9E7;--warn:#C27C0E;--warn-bg:#FDF3E1;--sel:#E8F0F9;
+  --font:"Segoe UI",Roboto,"Helvetica Neue",Arial,system-ui,sans-serif;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--paper:#EEF1F5;--surface:#FFFFFF;--sunk:#F4F6F9;--ink:#1F2933;--muted:#5B6B7A;--line:#C9D3DE;--accent:#1B4F86;--accent-ink:#FFFFFF;--ok:#2E7D4F;--ok-bg:#E6F4EA;--bad:#B3261E;--bad-bg:#FBE9E7;--warn-bg:#FDF3E1;--sel:#E8F0F9;color-scheme:light}}
+body{font-size:14px;background:var(--paper)}
+h1{font-size:1.3rem;font-weight:600}h2{font-size:1.02rem;font-weight:600;color:#17375a}h3{font-size:.95rem;font-weight:600}
+header.top{position:sticky;top:0;z-index:30;height:48px;padding:0 16px;background:var(--accent);color:#fff;border:0;display:flex;align-items:center;gap:16px;flex-wrap:nowrap;box-shadow:0 1px 0 rgba(0,0,0,.15)}
+body::before{background:var(--accent)}
+header.top .brand{font-size:1rem;font-weight:600;display:flex;align-items:center;gap:8px;white-space:nowrap}header.top .brand i{font-size:1.35rem}
+.top-sp{flex:1}
+header.top .ano{display:flex;align-items:center;gap:6px;font-size:.85rem;color:#dbe6f2;white-space:nowrap}
+header.top .ano select{width:auto;background:var(--accent-2);color:#fff;border:1px solid #4a7fb8;border-radius:3px;padding:3px 6px;font-size:.85rem}
+header.top .usr{display:flex;align-items:center;gap:6px;font-size:.85rem;white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis}
+.top-btn{all:unset;cursor:pointer;display:flex;align-items:center;gap:5px;font-size:.85rem;padding:5px 10px;border-radius:3px;border:1px solid #4a7fb8}.top-btn:hover{background:var(--accent-2)}
+.top-btn:focus-visible{outline:2px solid #fff}
+.crumb{position:sticky;top:48px;z-index:25;background:#E3EAF2;color:var(--accent);border-bottom:1px solid var(--line);padding:6px 16px;font-size:.8rem}.crumb b{font-weight:600}.crumb i{font-size:.75rem;vertical-align:-1px}
+.layout{display:grid;grid-template-columns:200px minmax(0,1fr);min-height:calc(100vh - 80px)}
+nav.side{display:flex;flex-direction:column;gap:0;background:var(--surface);border-right:1px solid var(--line);padding:10px 0;position:sticky;top:80px;height:calc(100vh - 80px);overflow:auto}
+nav.side button{all:unset;cursor:pointer;display:flex;align-items:center;gap:10px;padding:10px 16px 10px 13px;border-left:3px solid transparent;color:#3E4C59;font-size:.92rem}
+nav.side button i{font-size:1.15rem;color:#6b7c8d}
+nav.side button:hover{background:var(--sunk)}
+nav.side button[aria-pressed=true]{background:var(--accent-bg);border-left-color:var(--accent);color:var(--accent);font-weight:600}nav.side button[aria-pressed=true] i{color:var(--accent)}
+nav.side button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.side-rod{margin-top:auto;padding:12px 16px;font-size:.75rem;color:var(--muted);border-top:1px solid var(--line2)}
+main{max-width:none;margin:0;padding:16px 20px 60px}
+.panel{border-radius:4px;padding:14px 16px;margin-bottom:14px;border-color:var(--line)}
+.panel-h{border-bottom:1px solid var(--line2);padding-bottom:10px;margin-bottom:12px}
+label.f{font-weight:600;font-size:.78rem;color:#3E4C59}
+input[type=text],input[type=number],input[type=email],input[type=search],input[type=month],input[type=date],select,textarea{background:#fff;border:1px solid #B8C4D0;border-radius:3px;padding:6px 8px;font-size:.88rem}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px rgba(27,79,134,.15)}
+.btn{border-radius:3px;font-weight:600;padding:6px 12px;font-size:.85rem;border-color:#B8C4D0;color:#26394d;background:#fff}
+.btn:hover{border-color:var(--accent);color:var(--accent);background:#F7FAFD}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}.btn.primary:hover{background:#163f6b;color:#fff}
+.btn.danger{color:var(--bad);border-color:#e0a9a4}.btn.danger:hover{background:var(--bad-bg);color:var(--bad)}
+.btn.sm{padding:3px 8px;font-size:.78rem}
+.pill{border-radius:3px;font-weight:600;font-size:.72rem;padding:1px 7px}
+.pill.aberta{background:var(--ok-bg);border-color:#9fd0b0;color:#1e5c37}
+.pill.encerrada{background:#EEF1F4;border-color:#d3dae2;color:#3e4c59}
+.pill.rascunho{background:var(--warn-bg);border-color:#ecc98a;color:#7a4b06}
+.pill.ativ{background:#F3ECDF;border-color:#e2cfa9;color:#7A4B06}
+.tw{border:1px solid var(--line2)}
+table{font-size:.85rem}
+th{background:#F0F3F7;color:#3E4C59;font-weight:600;font-size:.76rem;text-transform:none;border-bottom:1px solid var(--line);padding:7px 10px}
+td{padding:7px 10px;border-bottom:1px solid var(--line2)}
+tbody tr:nth-child(even) td{background:#FAFBFC}
+tbody tr:hover td{background:#F2F7FC}
+.kpis{grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px}
+.kpi{border-radius:3px;border:1px solid var(--line);border-top:3px solid #6B7C8D;padding:9px 12px;background:#fff}
+.kpi .k{font-size:.75rem;color:var(--muted);display:flex;align-items:center;gap:5px}.kpi .v{font-size:1.35rem;font-weight:600;color:#1F2933}
+.kpi-ok{border-top-color:var(--ok)}.kpi-ac{border-top-color:var(--accent)}.kpi-wa{border-top-color:var(--warn)}.kpi-ne{border-top-color:#6B7C8D}
+details.grupo{border-radius:3px;border-color:var(--line);margin-bottom:8px;overflow:visible}
+details.grupo>summary{background:#DFE7F0;padding:8px 12px;border-bottom:1px solid var(--line);color:var(--accent)}
+details.grupo:not([open])>summary{border-bottom:0}
+details.grupo>summary .g-nome{font-size:.95rem;font-weight:600}
+details.grupo .tw{padding:0;border:0}
+.alert{border-radius:3px;font-size:.86rem}
+.mais-m{border-radius:3px}
+.mini{border-radius:0;height:5px}.mini span{border-radius:0}
+.cq,.qed,.mod{border-radius:4px}
+.box{border-radius:4px;border-top:4px solid var(--accent)}
+#login{background:var(--paper)}#login h1{color:var(--accent)}
+dialog.bq{border-radius:4px}.toast{border-radius:4px;background:#1F2933;color:#fff}
+section.conf{border:1px solid #ecc98a;border-left:4px solid var(--warn)}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.side{position:sticky;top:80px;z-index:20;height:auto;flex-direction:row;overflow-x:auto;padding:0;border-right:0;border-bottom:1px solid var(--line)}
+  nav.side button{border-left:0;border-bottom:3px solid transparent;padding:9px 14px}nav.side button[aria-pressed=true]{border-bottom-color:var(--accent)}.side-rod{display:none}
+  header.top .usr{display:none}main{padding:12px 10px 60px}}
+@media (max-width:560px){header.top .brand span,header.top .ano{font-size:.78rem}header.top{gap:8px;padding:0 10px}}
+@media print{header.top,.crumb,nav.side{display:none!important}.layout{display:block}}
 </style>
 </head>
 <body>
@@ -153,20 +224,22 @@ dialog.bq::backdrop{background:rgba(10,15,20,.5)}
 
 <div id="app" hidden>
   <header class="top">
-    <div class="row" style="align-items:center;gap:16px">
-      <span class="brand">Painel de Provas</span>
-      <div class="tabs" role="group" aria-label="Seções">
-        <button data-v="provas">Provas</button>
-        <button data-v="banco">Banco</button>
-        <button data-v="cadastros">Cadastros</button>
-      </div>
-    </div>
-    <div class="row" style="align-items:center">
-      <label class="f" style="flex-direction:row;align-items:center;gap:6px">Ano letivo <select id="anoSel" style="width:auto"></select></label>
-      <button class="btn sm" id="bSair">Sair</button>
-    </div>
+    <span class="brand"><i class="ti ti-school" aria-hidden="true"></i> Avaliações Online</span>
+    <span class="top-sp"></span>
+    <label class="ano">Ano letivo <select id="anoSel"></select></label>
+    <span class="usr"><i class="ti ti-user-circle" aria-hidden="true"></i> <span id="usrNome"></span></span>
+    <button class="top-btn" id="bSair"><i class="ti ti-logout" aria-hidden="true"></i> Sair</button>
   </header>
-  <main id="view" tabindex="-1"></main>
+  <div class="crumb" id="crumb">Início</div>
+  <div class="layout">
+    <nav class="side tabs" role="group" aria-label="Seções">
+      <button data-v="provas"><i class="ti ti-file-text" aria-hidden="true"></i> Avaliações</button>
+      <button data-v="banco"><i class="ti ti-books" aria-hidden="true"></i> Banco</button>
+      <button data-v="cadastros"><i class="ti ti-users" aria-hidden="true"></i> Cadastros</button>
+      <div class="side-rod">Turmas, alunos, códigos de acesso e “Verificar sistema” ficam em Cadastros.</div>
+    </nav>
+    <main id="view" tabindex="-1"></main>
+  </div>
 </div>
 <div id="show" hidden role="dialog" aria-modal="true" aria-label="Prova corrigida"><div class="in"><div class="fechar"><button class="btn" id="bFecharShow">Fechar (Esc)</button></div><div id="showBody"></div></div></div>
 
@@ -248,8 +321,11 @@ $("#anoSel").onchange=e=>{ANO=+e.target.value;SUB=null;render()};
 $$(".tabs button").forEach(b=>b.onclick=()=>{VIEW=b.dataset.v;SUB=null;render()});
 const escola=id=>ESCOLAS.find(x=>x.id===id), turma=id=>TURMAS.find(x=>x.id===id), disc=id=>DISC.find(x=>x.id===id);
 const turmasAno=()=>TURMAS.filter(t=>t.ano===ANO);
+const SECAO={provas:"Avaliações",banco:"Banco",cadastros:"Cadastros"};
 function render(){
   $$(".tabs button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===VIEW));
+  const cr=$("#crumb");if(cr)cr.innerHTML=`Início <span aria-hidden="true">›</span> <b>${SECAO[VIEW]||""}</b>${SUB?' <span aria-hidden="true">›</span> Detalhe':""}`;
+  const un=$("#usrNome");if(un&&auth?.currentUser)un.textContent=auth.currentUser.displayName||auth.currentUser.email||"";
   if(SUB)return SUB();
   VIEW==="provas"?vProvas():VIEW==="banco"?vBanco():vCadastros();
 }
@@ -351,6 +427,12 @@ function linhaProva(p){
       <details class="mais"><summary class="btn sm">Mais ▾</summary><div class="mais-m">
         <button class="btn sm" data-dup="${p.id}">Duplicar para outra turma</button><button class="btn sm" data-pb="${p.id}">Plano B (offline)</button><button class="btn sm" data-bco="${p.id}">Guardar no banco</button><button class="btn sm" data-mv="${p.id}">Mudar de turma</button><button class="btn sm danger" data-del="${p.id}">Excluir</button></div></details></td></tr>`;
 }
+function kpisProvas(lista){
+  let entAno=0;lista.forEach(p=>{const r=RECIBOS.get(p.id);if(r)entAno+=r.n});
+  const abertas=lista.filter(p=>efStatus(p)==="aberta").length,rasc=lista.filter(p=>p.status==="rascunho").length;
+  const k=(cor,ic,rot,v)=>`<div class="kpi kpi-${cor}"><div class="k"><i class="ti ti-${ic}" aria-hidden="true"></i> ${rot}</div><div class="v">${v}</div></div>`;
+  return `<div class="kpis">${k("ok","player-play","Abertas agora",abertas)}${k("ac","inbox","Entregas no ano",entAno)}${k("wa","pencil","Rascunhos",rasc)}${k("ne","files","Avaliações no ano",lista.length)}</div>`;
+}
 function vProvas(){
   const ts=turmasAno();
   if(!RECIBOS_EM){carregarRecibos().then(()=>{if(VIEW==="provas"&&!SUB)render()})}
@@ -376,6 +458,7 @@ function vProvas(){
       <td><select data-st="${k}" aria-label="Turma e disciplina para ${esc(x.p.titulo)}"><option value="">Deixar como está</option>${opcoesDisc(x.d?.id)}</select></td></tr>`).join("")}
     </tbody></table></div></section>`:""}
   ${semCad?`<div class="alert">Para criar provas, cadastre em <b>Cadastros</b>: a escola, a turma (com os alunos) e a disciplina.</div>`:""}
+  ${kpisProvas(PROVAS.filter(p=>turma(p.turmaId)?.ano===ANO))}
   <section class="panel">
     <div class="panel-h"><h2>Provas e atividades de ${ANO}</h2><button class="btn primary" id="nProva" ${semCad?"disabled":""}>Nova prova</button></div>
     <div class="row" style="margin-bottom:12px">
