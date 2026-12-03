@@ -212,6 +212,14 @@ section.conf{border:1px solid #ecc98a;border-left:4px solid var(--warn)}
   header.top .usr{display:none}main{padding:12px 10px 60px}}
 @media (max-width:560px){header.top .brand span,header.top .ano{font-size:.78rem}header.top{gap:8px;padding:0 10px}}
 @media print{header.top,.crumb,nav.side{display:none!important}.layout{display:block}}
+.pill.multi{background:#E8F0FA;border-color:#1B4F86;color:#1B4F86;font-weight:700}
+.tm-lista{display:grid;gap:8px;margin-top:8px;max-height:340px;overflow:auto;padding-right:4px}
+.tm-grp{border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin:0}
+.tm-grp legend{font-weight:700;padding:0 4px}
+.tm-op{display:inline-flex;align-items:center;gap:6px;margin:4px 14px 4px 0;font-weight:400;cursor:pointer}
+.tm-op input{width:auto;margin:0}
+details.tm-ed{border:1px dashed var(--line);border-radius:8px;padding:8px 12px}
+details.tm-ed summary{cursor:pointer}
 </style>
 </head>
 <body>
@@ -293,7 +301,7 @@ let ultimoUso=Date.now();["click","keydown","touchstart"].forEach(ev=>document.a
 setInterval(()=>{if(auth.currentUser&&Date.now()-ultimoUso>30*60000)auth.signOut()},30000);
 
 let DIAG_FEITO=false;
-async function conferirRegras(){if(DIAG_FEITO)return;DIAG_FEITO=true;try{await db.collection("diag").doc("regras-v9").get()}catch{const d=document.createElement("div");d.setAttribute("role","alert");d.style.cssText="position:sticky;top:0;z-index:20;background:#a63a32;color:#fff;padding:10px 16px;font-weight:700;text-align:center";d.innerHTML="As regras do Firebase estão desatualizadas: a entrada por código, a conta pessoal e o envio de fotos do caderno não vão funcionar. Publique o firestore.rules novo (Firebase → Firestore Database → Regras → Publicar).";document.body.prepend(d)}}
+async function conferirRegras(){if(DIAG_FEITO)return;DIAG_FEITO=true;try{await db.collection("diag").doc("regras-v10").get()}catch{const d=document.createElement("div");d.setAttribute("role","alert");d.style.cssText="position:sticky;top:0;z-index:20;background:#a63a32;color:#fff;padding:10px 16px;font-weight:700;text-align:center";d.innerHTML="As regras do Firebase estão desatualizadas: a entrada por código, a conta pessoal, o envio de fotos do caderno e as avaliações de várias turmas (mesmo link) não vão funcionar. Publique o firestore.rules novo (Firebase → Firestore Database → Regras → Publicar).";document.body.prepend(d)}}
 /* duração efetiva: prova sempre tem limite (mínimo 10, padrão 50); só atividade pode ficar sem limite */
 const durDe=p=>{const d=Number(p.duracaoMin??50)||0;return (p.tipoAval||"Prova")==="Prova"?(d<=0?50:Math.max(10,d)):d};
 const MAX_SEM_LIMITE_H=2;
@@ -313,6 +321,7 @@ async function carregarTudo(){conferirRegras();
   PROVAS=map(p).sort((a,b)=>(b.atualizadoEm?.seconds||0)-(a.atualizadoEm?.seconds||0));
   RECIBOS_EM=0;
   await fecharEsquecidas();
+  await sincronizarMulti();
   const anos=[...new Set([new Date().getFullYear(),...TURMAS.map(t=>t.ano)])].sort((a,b)=>b-a);
   $("#anoSel").innerHTML=anos.map(a=>`<option ${a===ANO?"selected":""}>${a}</option>`).join("");
 }
@@ -321,6 +330,38 @@ $("#anoSel").onchange=e=>{ANO=+e.target.value;SUB=null;render()};
 $$(".tabs button").forEach(b=>b.onclick=()=>{VIEW=b.dataset.v;SUB=null;render()});
 const escola=id=>ESCOLAS.find(x=>x.id===id), turma=id=>TURMAS.find(x=>x.id===id), disc=id=>DISC.find(x=>x.id===id);
 const turmasAno=()=>TURMAS.filter(t=>t.ano===ANO);
+/* ---------- mesma avaliação (mesmo link) em várias turmas ---------- */
+const MAX_TURMAS=25;
+const turmasDe=p=>{const l=Array.isArray(p?.turmaIds)&&p.turmaIds.length?p.turmaIds:[p?.turmaId];return [...new Set(l.filter(Boolean))]};
+const discsDe=p=>{const l=Array.isArray(p?.discIds)&&p.discIds.length?p.discIds:[p?.disciplinaId];return [...new Set(l.filter(Boolean))]};
+const ehMulti=p=>turmasDe(p).length>1;
+const doAno=p=>turmasDe(p).some(id=>turma(id)?.ano===ANO);
+/* alunos de todas as turmas da avaliação (cada um marcado com a turma dele) */
+function alunosDe(p){const vistos=new Set(),r=[];turmasDe(p).forEach(id=>{const t=turma(id);(t?.alunos||[]).forEach(a=>{const k=String(a.email||"").trim().toLowerCase();if(k&&vistos.has(k))return;vistos.add(k);r.push({...a,turmaId:id,turmaNome:t.nome})})});return r}
+/* a partir das disciplinas escolhidas (a 1ª é a principal), monta os campos da prova e o acesso */
+function montarMulti(discIds){
+  const ds=[...new Set(discIds)].map(disc).filter(d=>d&&turma(d.turmaId));
+  const ts=[...new Set(ds.map(d=>d.turmaId))].map(turma);
+  if(ts.length<2)return null;
+  return {prova:{discIds:ds.map(d=>d.id),turmaIds:ts.map(t=>t.id),turmaNomes:ts.map(t=>t.nome)},
+    acesso:{emails:[...new Set(ts.flatMap(t=>(t.emails||(t.alunos||[]).map(a=>a.email)||[]).map(x=>String(x||"").trim().toLowerCase())).filter(Boolean))].sort(),aceitaGmail:ts.some(t=>t.aceitaGmail!==false)}};
+}
+/* grava (ou desfaz) o compartilhamento de uma avaliação já salva */
+function gravarMulti(b,provaId,m){
+  const ref=db.collection("provas").doc(provaId),acc=db.collection("provaAcesso").doc(provaId);
+  if(m){b.update(ref,m.prova);b.set(acc,m.acesso)}
+  else{b.update(ref,{discIds:FV.delete(),turmaIds:FV.delete(),turmaNomes:FV.delete()});b.delete(acc)}
+}
+/* mantém em dia os e-mails/turmas das avaliações compartilhadas (aluno novo na turma, turma renomeada…) */
+async function sincronizarMulti(){
+  const alvo=PROVAS.filter(p=>Array.isArray(p.turmaIds)&&p.turmaIds.length);if(!alvo.length)return;
+  try{const docs=await Promise.all(alvo.map(p=>db.collection("provaAcesso").doc(p.id).get()));
+    const b=db.batch();let n=0;
+    alvo.forEach((p,k)=>{const m=montarMulti([p.disciplinaId,...discsDe(p)]),a=docs[k].exists?docs[k].data():null;
+      const J=JSON.stringify,igual=m&&a&&J(m.prova.turmaIds)===J(p.turmaIds)&&J(m.prova.discIds)===J(p.discIds)&&J(m.prova.turmaNomes)===J(p.turmaNomes||[])&&J(m.acesso.emails)===J(a.emails||[])&&m.acesso.aceitaGmail===a.aceitaGmail;
+      if(igual)return;gravarMulti(b,p.id,m);n++;if(m)Object.assign(p,m.prova);else{delete p.turmaIds;delete p.discIds;delete p.turmaNomes}});
+    if(n)await b.commit()}catch(e){console.warn("sincronizarMulti",e)}
+}
 const SECAO={provas:"Avaliações",banco:"Banco",cadastros:"Cadastros"};
 function render(){
   $$(".tabs button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===VIEW));
@@ -388,7 +429,7 @@ function formTurma(t){
     if(t)await db.collection("turmas").doc(t.id).update(d);else await db.collection("turmas").add(d);
     await carregarTudo();voltar();toast("Turma salva");
   };
-  $("#fDel")?.addEventListener("click",async()=>{if(PROVAS.some(p=>p.turmaId===t.id)){alert("Esta turma tem provas. Ela pode ficar arquivada no ano dela; não é preciso excluir.");return}if(confirm("Excluir esta turma?")){await db.collection("turmas").doc(t.id).delete();await carregarTudo();voltar()}});
+  $("#fDel")?.addEventListener("click",async()=>{if(PROVAS.some(p=>turmasDe(p).includes(t.id))){alert("Esta turma tem provas. Ela pode ficar arquivada no ano dela; não é preciso excluir.");return}if(confirm("Excluir esta turma?")){await db.collection("turmas").doc(t.id).delete();await carregarTudo();voltar()}});
 }
 function formDisc(d){
   SUB=()=>formDisc(d);
@@ -399,7 +440,7 @@ function formDisc(d){
   $("#fVoltar").onclick=voltar;
   $("#fSalvar").onclick=async()=>{const nome=$("#fNome").value.trim();if(!nome)return;const x={turmaId:$("#fTur").value,nome};
     if(d)await db.collection("disciplinas").doc(d.id).update(x);else await db.collection("disciplinas").add(x);await carregarTudo();voltar();toast("Disciplina salva")};
-  $("#fDel")?.addEventListener("click",async()=>{if(PROVAS.some(p=>p.disciplinaId===d.id)){alert("Esta disciplina tem provas cadastradas.");return}if(confirm("Excluir esta disciplina?")){await db.collection("disciplinas").doc(d.id).delete();await carregarTudo();voltar()}});
+  $("#fDel")?.addEventListener("click",async()=>{if(PROVAS.some(p=>discsDe(p).includes(d.id))){alert("Esta disciplina tem provas cadastradas.");return}if(confirm("Excluir esta disciplina?")){await db.collection("disciplinas").doc(d.id).delete();await carregarTudo();voltar()}});
 }
 
 /* ================= PROVAS (lista) ================= */
@@ -409,7 +450,7 @@ let RECIBOS=new Map(),RECIBOS_EM=0;
 async function carregarRecibos(){try{const s=await db.collection("recibos").get();const m=new Map();
   s.docs.forEach(d=>{const r=d.data(),k=r.provaId;if(!k)return;const ms=msDe(r.enviadoEm);const o=m.get(k)||{n:0,prim:0,ult:0};o.n++;if(ms){if(!o.prim||ms<o.prim)o.prim=ms;if(ms>o.ult)o.ult=ms}m.set(k,o)});RECIBOS=m;RECIBOS_EM=Date.now()}catch(e){console.warn("recibos",e)}}
 const dataBR=ms=>ms?new Date(ms).toLocaleDateString("pt-BR"):"";
-function infoProva(p){const r=RECIBOS.get(p.id)||{n:0,prim:0,ult:0},t=turma(p.turmaId),tot=(t?.alunos||[]).length;
+function infoProva(p){const r=RECIBOS.get(p.id)||{n:0,prim:0,ult:0},tot=alunosDe(p).length;
   const aplic=msDe(p.abertaEm)||r.prim;return {n:r.n,tot,aplic,ult:r.ult}}
 let GRUPOS_ABERTOS=(()=>{try{return JSON.parse(localStorage.getItem("gruposProvas")||"{}")}catch{return {}}})();
 function guardaGrupos(){try{localStorage.setItem("gruposProvas",JSON.stringify(GRUPOS_ABERTOS))}catch{}}
@@ -419,13 +460,13 @@ function linhaProva(p){
     :ef==="encerrada"?`<span class="pill encerrada">Encerrada</span>${p.status==="aberta"&&fe?` <span class="small">sozinha às ${hhmm(fe)}</span>`:""} <button class="btn sm" data-reab="${p.id}">Reabrir${durDe(p)>0?` (${durDe(p)} min)`:""}</button>`
     :`<span class="pill rascunho">Rascunho</span>`;
   return `<tr>
-    <td><span class="pill ${p.tipoAval==="Atividade"?"ativ":""}">${esc(p.tipoAval||"Prova")}</span> <b>${esc(p.titulo)}</b><br><span class="small muted">${esc(disc(p.disciplinaId)?.nome||"")} · ${p.questoes?.length||0} questões · ${p.valor||0} pontos</span></td>
+    <td><span class="pill ${p.tipoAval==="Atividade"?"ativ":""}">${esc(p.tipoAval||"Prova")}</span> <b>${esc(p.titulo)}</b>${ehMulti(p)?` <span class="pill multi" title="Mesmo link para: ${esc(turmasDe(p).map(id=>turma(id)?.nome||"?").join(", "))}">🔗 ${turmasDe(p).length} turmas</span>`:""}<br><span class="small muted">${esc(disc(p.disciplinaId)?.nome||"")} · ${p.questoes?.length||0} questões · ${p.valor||0} pontos</span></td>
     <td class="small">${i.aplic?`<b>${dataBR(i.aplic)}</b>${i.ult&&dataBR(i.ult)!==dataBR(i.aplic)?`<br><span class="muted">última entrega ${dataBR(i.ult)}</span>`:""}`:'<span class="muted">ainda não aplicada</span>'}</td>
-    <td class="small"><b>${i.n}</b>${i.tot?` de ${i.tot}`:""} ${i.n===1?"entregou":"entregaram"}${i.tot?`<div class="mini" role="img" aria-label="${pct}% da turma entregou"><span style="width:${pct}%"></span></div>`:""}</td>
+    <td class="small"><b>${i.n}</b>${i.tot?` de ${i.tot}`:""} ${i.n===1?"entregou":"entregaram"}${ehMulti(p)?` <span class="muted">(somando as ${turmasDe(p).length} turmas)</span>`:""}${i.tot?`<div class="mini" role="img" aria-label="${pct}% da turma entregou"><span style="width:${pct}%"></span></div>`:""}</td>
     <td>${sit}<div class="small muted">${p.bloquearCelular?"Só computador":"Celular liberado"}${p.vigiar?" · anticola":""}</div></td>
     <td class="r acoes"><button class="btn sm primary" data-res="${p.id}">Resultados</button> <button class="btn sm" data-ed="${p.id}">Editar</button> <button class="btn sm" data-lk="${p.id}">Copiar link</button>
       <details class="mais"><summary class="btn sm">Mais ▾</summary><div class="mais-m">
-        <button class="btn sm" data-dup="${p.id}">Duplicar para outra turma</button><button class="btn sm" data-pb="${p.id}">Plano B (offline)</button><button class="btn sm" data-bco="${p.id}">Guardar no banco</button><button class="btn sm" data-mv="${p.id}">Mudar de turma</button><button class="btn sm danger" data-del="${p.id}">Excluir</button></div></details></td></tr>`;
+        <button class="btn sm" data-dup="${p.id}">Duplicar para outra turma</button><button class="btn sm" data-pb="${p.id}">Plano B (offline)</button><button class="btn sm" data-bco="${p.id}">Guardar no banco</button><button class="btn sm" data-tm="${p.id}">Turmas desta avaliação (mesmo link)</button><button class="btn sm" data-mv="${p.id}">Mudar a turma principal</button><button class="btn sm danger" data-del="${p.id}">Excluir</button></div></details></td></tr>`;
 }
 function kpisProvas(lista){
   let entAno=0;lista.forEach(p=>{const r=RECIBOS.get(p.id);if(r)entAno+=r.n});
@@ -437,15 +478,15 @@ function vProvas(){
   const ts=turmasAno();
   if(!RECIBOS_EM){carregarRecibos().then(()=>{if(VIEW==="provas"&&!SUB)render()})}
   const semTurma=PROVAS.filter(p=>!turma(p.turmaId)&&(p.ano??ANO)===ANO);
-  let ps=PROVAS.filter(p=>turma(p.turmaId)?.ano===ANO);
+  let ps=PROVAS.filter(doAno);
   if(FILTRO.escola)ps=ps.filter(p=>p.escolaId===FILTRO.escola);
-  if(FILTRO.turma)ps=ps.filter(p=>p.turmaId===FILTRO.turma);
-  if(FILTRO.disc)ps=ps.filter(p=>p.disciplinaId===FILTRO.disc);
+  if(FILTRO.turma)ps=ps.filter(p=>turmasDe(p).includes(FILTRO.turma));
+  if(FILTRO.disc)ps=ps.filter(p=>discsDe(p).includes(FILTRO.disc));
   if(FILTRO.tipo)ps=ps.filter(p=>(p.tipoAval||"Prova")===FILTRO.tipo);
   if(FILTRO.busca){const q=FILTRO.busca.toLowerCase();ps=ps.filter(p=>String(p.titulo||"").toLowerCase().includes(q))}
   const semCad=!DISC.some(d=>turma(d.turmaId)?.ano===ANO);
   /* agrupa por turma; dentro da turma, as mais recentes primeiro */
-  const grupos=ts.filter(t=>ps.some(p=>p.turmaId===t.id)).map(t=>({t,ps:ps.filter(p=>p.turmaId===t.id).sort((a,b)=>(msDe(b.abertaEm)||msDe(b.atualizadoEm))-(msDe(a.abertaEm)||msDe(a.atualizadoEm)))}));
+  const grupos=ts.filter(t=>ps.some(p=>turmasDe(p).includes(t.id))).map(t=>({t,ps:ps.filter(p=>turmasDe(p).includes(t.id)).sort((a,b)=>(msDe(b.abertaEm)||msDe(b.atualizadoEm))-(msDe(a.abertaEm)||msDe(a.atualizadoEm)))}));
   const filtrando=!!(FILTRO.turma||FILTRO.busca||FILTRO.disc||FILTRO.tipo);
   const aberto=g=>filtrando||grupos.length===1||(g.t.id in GRUPOS_ABERTOS?GRUPOS_ABERTOS[g.t.id]:g.ps.some(p=>efStatus(p)==="aberta"));
   const sugs=semTurma.map(p=>({p,d:discSugerida(p)}));
@@ -458,7 +499,7 @@ function vProvas(){
       <td><select data-st="${k}" aria-label="Turma e disciplina para ${esc(x.p.titulo)}"><option value="">Deixar como está</option>${opcoesDisc(x.d?.id)}</select></td></tr>`).join("")}
     </tbody></table></div></section>`:""}
   ${semCad?`<div class="alert">Para criar provas, cadastre em <b>Cadastros</b>: a escola, a turma (com os alunos) e a disciplina.</div>`:""}
-  ${kpisProvas(PROVAS.filter(p=>turma(p.turmaId)?.ano===ANO))}
+  ${kpisProvas(PROVAS.filter(doAno))}
   <section class="panel">
     <div class="panel-h"><h2>Provas e atividades de ${ANO}</h2><button class="btn primary" id="nProva" ${semCad?"disabled":""}>Nova prova</button></div>
     <div class="row" style="margin-bottom:12px">
@@ -492,6 +533,7 @@ function vProvas(){
   $$("[data-bco]").forEach(b=>b.onclick=async()=>{const f=await fonteDaProva(b.dataset.bco);if(f)guardarNoBanco(f)});
   $$("[data-del]").forEach(b=>b.onclick=()=>excluirProva(PROVAS.find(p=>p.id===b.dataset.del)));
   $$("[data-mv]").forEach(b=>b.onclick=()=>mudarTurma(PROVAS.find(p=>p.id===b.dataset.mv)));
+  $$("[data-tm]").forEach(b=>b.onclick=()=>turmasDaProva(PROVAS.find(p=>p.id===b.dataset.tm)));
   $("#stAjustar")?.addEventListener("click",async()=>{
     const ops=[];$$("[data-st]").forEach(sel=>{if(sel.value)ops.push({p:sugs[+sel.dataset.st].p,d:sel.value})});
     if(!ops.length){toast("Escolha a turma de pelo menos uma avaliação.");return}
@@ -513,7 +555,7 @@ function novaQuestao(tipo="mc"){return {tipo,topico:"",enunciado:"",codigo:"",im
 const ofusca=w=>btoa([...w].map((ch,i)=>String.fromCharCode(ch.charCodeAt(0)^(73+i%7))).join(""));
 const palForca=w=>norm(w).toUpperCase().replace(/[^A-Z ]/g,"").replace(/\s+/g," ").trim();
 async function editor(p){
-  if(p){const g=await db.collection("gabaritos").doc(p.id).get();ED={id:p.id,status:p.status,...(g.exists?JSON.parse(g.data().fonte):{titulo:p.titulo,questoes:[]})}}
+  if(p){const g=await db.collection("gabaritos").doc(p.id).get();ED={id:p.id,status:p.status,...(g.exists?JSON.parse(g.data().fonte):{titulo:p.titulo,questoes:[]})};ED.discExtras=discsDe(p).filter(x=>x!==p.disciplinaId)}
   else ED={id:null,status:"rascunho",titulo:"",instrucoes:"",valor:10,embaralhar:true,disciplinaId:FILTRO.disc||"",questoes:[novaQuestao()]};
   SUB=desenharEditor;render();
 }
@@ -538,6 +580,9 @@ function desenharEditor(){
     <div class="row">
       <label class="f" style="flex:3;min-width:240px">Título<input type="text" id="eTit" value="${esc(ED.titulo)}"></label>
       <label class="f" style="flex:2;min-width:220px">Disciplina e turma<select id="eDis"><option value="">Escolha…</option>${ds.map(d=>`<option value="${d.id}" ${ED.disciplinaId===d.id?"selected":""}>${esc(d.nome)} · ${esc(turma(d.turmaId)?.nome)}</option>`).join("")}</select></label>
+      <details class="f tm-ed" style="flex-basis:100%" ${(ED.discExtras||[]).length?"open":""}><summary><b>Aplicar também em outras turmas (mesmo link)</b>${(ED.discExtras||[]).length?` <span class="pill multi">🔗 ${(ED.discExtras||[]).length+1} turmas</span>`:' <span class="small muted">opcional</span>'}</summary>
+        <p class="small muted" style="margin:6px 0">A turma escolhida em “Disciplina e turma” é a principal. Marque as outras turmas que vão usar este mesmo link no Classroom (até ${MAX_TURMAS}).</p>
+        <div id="eTm">${caixasTurmas(ED.disciplinaId,ED.discExtras)}</div></details>
       <label class="f" style="width:130px">Tipo<select id="eTipo">${["Prova","Atividade","Avaliação"].map(t=>`<option ${(ED.tipoAval||"Prova")===t?"selected":""}>${t}</option>`).join("")}</select></label>
       <label class="f" style="width:110px">Valor (pontos)<input type="number" id="eVal" min="0" step="0.5" value="${ED.valor??10}"></label>
       <label class="f" style="width:170px">Fechar sozinha após (min)<input type="number" id="eDur" min="0" step="5" value="${ED.duracaoMin??50}" title="Prova: mínimo 10 minutos. Atividade: 0 = não fecha sozinha"></label>
@@ -593,8 +638,10 @@ function qHTML(q,i,falta){
       ${q.imagem?(svgOk(q.imagem)?`<div class="fig"><img src="${svgSrc(q.imagem)}" alt="${esc(altSvg(q.imagem))}"></div>`:'<p class="small" style="color:var(--bad)">Código inválido: precisa começar com &lt;svg e não pode conter scripts.</p>'):""}</details>
     ${corpo}</div>`;
 }
-function lerCabecalho(){ED.duracaoMin=Math.max(0,Math.round(+$("#eDur").value||0));ED.bloquearCelular=$("#eCel").value==="1";ED.tipoAval=$("#eTipo").value;const v=+$("#eVig").value;ED.vigiar=v>=0;ED.saidasPermitidas=Math.max(0,v);ED.titulo=$("#eTit").value.trim();ED.disciplinaId=$("#eDis").value;ED.valor=+$("#eVal").value||0;ED.embaralhar=$("#eEmb").value!=="0";ED.embaralharQuestoes=$("#eEmb").value==="2";ED.instrucoes=$("#eIns").value;if((ED.tipoAval||"Prova")==="Prova"&&!(ED.duracaoMin>=10)){ED.duracaoMin=ED.duracaoMin>0?10:50;const i=$("#eDur");if(i)i.value=ED.duracaoMin}}
+function lerCabecalho(){ED.duracaoMin=Math.max(0,Math.round(+$("#eDur").value||0));ED.bloquearCelular=$("#eCel").value==="1";ED.tipoAval=$("#eTipo").value;const v=+$("#eVig").value;ED.vigiar=v>=0;ED.saidasPermitidas=Math.max(0,v);ED.titulo=$("#eTit").value.trim();ED.disciplinaId=$("#eDis").value;{const r=$("#eTm");if(r)ED.discExtras=lerCaixas(r,ED.disciplinaId)}ED.valor=+$("#eVal").value||0;ED.embaralhar=$("#eEmb").value!=="0";ED.embaralharQuestoes=$("#eEmb").value==="2";ED.instrucoes=$("#eIns").value;if((ED.tipoAval||"Prova")==="Prova"&&!(ED.duracaoMin>=10)){ED.duracaoMin=ED.duracaoMin>0?10:50;const i=$("#eDur");if(i)i.value=ED.duracaoMin}}
 function ligarEditor(){
+  /* trocou a turma principal: refaz as caixas mantendo as marcadas */
+  $("#eDis")?.addEventListener("change",()=>{const r=$("#eTm");if(!r)return;const nv=$("#eDis").value,cur=[...r.querySelectorAll("[data-tmc]:checked")].map(x=>x.dataset.tmc).filter(id=>id!==nv);r.innerHTML=caixasTurmas(nv,cur)});
   const redesenha=()=>{lerCabecalho();const y=scrollY;desenharEditor();scrollTo(0,y)};
   $$("[data-k]").forEach(el=>el.oninput=()=>{const q=ED.questoes[+el.dataset.q];q[el.dataset.k]=el.dataset.k==="peso"?(+el.value||0):el.value});
   $$("[data-k=enunciado]").forEach(el=>el.onchange=()=>{if(ED.questoes[+el.dataset.q].tipo==="lacuna")redesenha()});
@@ -661,6 +708,7 @@ async function moverProva(p,discId,silencioso){
   const d=disc(discId),t=d&&turma(d.turmaId),e=t&&escola(t.escolaId);if(!d||!t){alert("Escolha uma turma e disciplina válidas.");return false}
   try{
     const b=db.batch();
+    if(ehMulti(p))gravarMulti(b,p.id,montarMulti([d.id,...discsDe(p).filter(x=>x!==p.disciplinaId)]));
     b.update(db.collection("provas").doc(p.id),{disciplinaId:d.id,turmaId:t.id,escolaId:t.escolaId,disciplinaNome:d.nome,turmaNome:t.nome,escolaNome:e?.nome||"",ano:t.ano});
     const g=await db.collection("gabaritos").doc(p.id).get();
     if(g.exists&&g.data().fonte){try{const f=JSON.parse(g.data().fonte);f.disciplinaId=d.id;b.update(db.collection("gabaritos").doc(p.id),{fonte:JSON.stringify(f)})}catch{}}
@@ -677,6 +725,35 @@ async function mudarTurma(p){
     <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="mvCan">Cancelar</button><button class="btn primary" id="mvOk">Mudar</button></div></div>`;
   document.body.appendChild(w);const fim=()=>w.remove();w.querySelector("#mvCan").onclick=fim;
   w.querySelector("#mvOk").onclick=async()=>{const v=w.querySelector("#mvSel").value;if(!v)return;if(await moverProva(p,v)){fim();await carregarTudo();render();toast("Turma alterada")}};
+}
+/* caixas de seleção das turmas (disciplinas) do ano; a principal fica marcada e travada */
+function caixasTurmas(principal,marcadas){
+  const sel=new Set(marcadas||[]);
+  return `<div class="tm-lista">${turmasAno().map(t=>{const ds=DISC.filter(d=>d.turmaId===t.id);if(!ds.length)return "";
+    return `<fieldset class="tm-grp"><legend>${esc(t.nome)} <span class="small muted">${esc(escola(t.escolaId)?.nome||"")} · ${(t.alunos||[]).length} alunos</span></legend>${ds.map(d=>{const pr=d.id===principal;
+      return `<label class="tm-op"><input type="checkbox" data-tmc="${d.id}" ${pr||sel.has(d.id)?"checked":""} ${pr?"disabled":""}> ${esc(d.nome)}${pr?' <span class="small muted">(principal)</span>':""}</label>`}).join("")}</fieldset>`}).join("")}</div>`;
+}
+function lerCaixas(raiz,principal){const v=[...raiz.querySelectorAll("[data-tmc]:checked")].map(x=>x.dataset.tmc).filter(id=>id!==principal);
+  /* uma disciplina por turma: se marcar duas da mesma turma, vale a primeira */
+  const vistas=new Set([disc(principal)?.turmaId]);return v.filter(id=>{const t=disc(id)?.turmaId;if(!t||vistas.has(t))return false;vistas.add(t);return true})}
+async function turmasDaProva(p){
+  if(!p)return;const i=infoProva(p);
+  const w=document.createElement("div");w.className="anx-zoom";w.style.background="rgba(10,14,18,.6)";
+  w.innerHTML=`<div class="panel" style="max-width:640px;width:100%;margin:0;max-height:90vh;overflow:auto"><h2 style="margin-bottom:6px">Turmas desta avaliação</h2>
+    <p class="small muted"><b>${esc(p.titulo)}</b><br>Marque as turmas que vão usar <b>o mesmo link</b>. Cada aluno entra com o próprio código ou conta Google e a entrega fica na turma dele. Até ${MAX_TURMAS} turmas.</p>
+    ${i.n?`<div class="alert">${i.n} entrega(s) já feitas. Se você desmarcar uma turma, as entregas dela continuam guardadas, mas os alunos dela não conseguem mais abrir o link.</div>`:""}
+    ${caixasTurmas(p.disciplinaId,discsDe(p))}
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="tmCan">Cancelar</button><button class="btn primary" id="tmOk">Salvar turmas</button></div></div>`;
+  document.body.appendChild(w);const fim=()=>w.remove();w.querySelector("#tmCan").onclick=fim;
+  w.querySelector("#tmOk").onclick=async()=>{
+    const extras=lerCaixas(w,p.disciplinaId);if(extras.length+1>MAX_TURMAS){alert(`No máximo ${MAX_TURMAS} turmas por avaliação.`);return}
+    const m=montarMulti([p.disciplinaId,...extras]);
+    if(!m&&!ehMulti(p)){fim();return}
+    try{const b=db.batch();gravarMulti(b,p.id,m);
+      const g=await db.collection("gabaritos").doc(p.id).get();
+      if(g.exists&&g.data().fonte){try{const f=JSON.parse(g.data().fonte);f.discExtras=extras;b.update(db.collection("gabaritos").doc(p.id),{fonte:JSON.stringify(f)})}catch{}}
+      await b.commit()}catch(err){alert("Não consegui salvar as turmas: "+(err.code||err.message));return}
+    fim();await carregarTudo();render();toast(m?`Mesmo link para ${m.prova.turmaIds.length} turmas.`:"Agora só a turma principal usa esta avaliação.")};
 }
 function importarAntiga(txt){
   lerCabecalho();
@@ -719,12 +796,13 @@ async function salvarProva(novoStatus){
   if(!ED.titulo){alert("Dê um título à prova.");return}
   const d=disc(ED.disciplinaId);if(!d){alert("Escolha a disciplina e turma.");return}
   if(novoStatus==="aberta"&&faltas().length){alert("Resolva as pendências marcadas em vermelho antes de abrir a prova.");desenharEditor();return}
-  const t=turma(d.turmaId),e=escola(t.escolaId);
+  if((ED.discExtras||[]).length+1>MAX_TURMAS){alert(`No máximo ${MAX_TURMAS} turmas por avaliação.`);return}
+  const t=turma(d.turmaId),e=escola(t.escolaId),mt=montarMulti([d.id,...(ED.discExtras||[])]);
   ED.questoes.forEach(q=>{if(q.tipo==="mc"){/* remove alternativas vazias mantendo a correta */const map=[];q.alternativas.forEach((a,k)=>{if(a.trim())map.push(k)});if(map.length>=2){q.correta=map.indexOf(q.correta);q.alternativas=map.map(k=>q.alternativas[k])}}});
   const status=novoStatus||ED.status||"rascunho";
-  const fonte={embaralharQuestoes:!!ED.embaralharQuestoes,duracaoMin:ED.duracaoMin??50,bloquearCelular:ED.bloquearCelular!==false,tipoAval:ED.tipoAval||"Prova",titulo:ED.titulo,instrucoes:ED.instrucoes,valor:ED.valor,embaralhar:ED.embaralhar,vigiar:!!ED.vigiar,saidasPermitidas:ED.saidasPermitidas||0,disciplinaId:ED.disciplinaId,questoes:ED.questoes};
+  const fonte={embaralharQuestoes:!!ED.embaralharQuestoes,duracaoMin:ED.duracaoMin??50,bloquearCelular:ED.bloquearCelular!==false,tipoAval:ED.tipoAval||"Prova",titulo:ED.titulo,instrucoes:ED.instrucoes,valor:ED.valor,embaralhar:ED.embaralhar,vigiar:!!ED.vigiar,saidasPermitidas:ED.saidasPermitidas||0,disciplinaId:ED.disciplinaId,discExtras:ED.discExtras||[],questoes:ED.questoes};
   const pub={embaralharQuestoes:!!ED.embaralharQuestoes,duracaoMin:ED.duracaoMin??50,bloquearCelular:ED.bloquearCelular!==false,tipoAval:ED.tipoAval||"Prova",titulo:ED.titulo,instrucoes:ED.instrucoes||"",valor:ED.valor,embaralhar:ED.embaralhar,vigiar:!!ED.vigiar,saidasPermitidas:ED.saidasPermitidas||0,status,disciplinaId:d.id,turmaId:t.id,escolaId:e.id,
-    disciplinaNome:d.nome,turmaNome:t.nome,escolaNome:e.nome,ano:t.ano,questoes:publico(fonte),atualizadoEm:firebase.firestore.FieldValue.serverTimestamp()};
+    disciplinaNome:d.nome,turmaNome:t.nome,escolaNome:e.nome,ano:t.ano,questoes:publico(fonte),atualizadoEm:firebase.firestore.FieldValue.serverTimestamp(),...(mt?mt.prova:{})};
   if(status==="aberta"){
     const atual=PROVAS.find(p=>p.id===ED.id);
     if(novoStatus==="aberta"||!atual||!atual.abertaEm){const dur=pub.duracaoMin;pub.abertaEm=FV.serverTimestamp();if(dur>0)pub.fechaEm=TSV.fromMillis(Date.now()+dur*60000)}
@@ -732,9 +810,10 @@ async function salvarProva(novoStatus){
   }
   const ref=ED.id?db.collection("provas").doc(ED.id):db.collection("provas").doc();
   const batch=db.batch();batch.set(ref,pub);batch.set(db.collection("gabaritos").doc(ref.id),{fonte:JSON.stringify(fonte),gabarito:JSON.stringify(gabaritoDe(fonte))});
+  if(mt)batch.set(db.collection("provaAcesso").doc(ref.id),mt.acesso);else if(ED.id&&ehMulti(PROVAS.find(p=>p.id===ED.id)))batch.delete(db.collection("provaAcesso").doc(ref.id));
   try{await batch.commit()}catch(err){alert("Não consegui salvar: "+(err.code||err.message));return}
   ED.id=ref.id;ED.status=status;await carregarTudo();desenharEditor();
-  toast(novoStatus==="aberta"?(pub.fechaEm?`Aberta até ${hhmm(pub.fechaEm.toMillis())}. Copie o link e poste no Classroom.`:"Prova aberta. Copie o link e poste no Classroom."):novoStatus==="encerrada"?"Prova encerrada: novos envios estão bloqueados.":"Prova salva");
+  toast(novoStatus==="aberta"?(pub.fechaEm?`Aberta até ${hhmm(pub.fechaEm.toMillis())}. Copie o link e poste no Classroom${mt?` das ${mt.prova.turmaIds.length} turmas (o mesmo link)`:""}.`:`Aberta. Copie o link e poste no Classroom${mt?` das ${mt.prova.turmaIds.length} turmas (o mesmo link)`:""}.`):novoStatus==="encerrada"?"Prova encerrada: novos envios estão bloqueados.":"Prova salva");
 }
 
 
@@ -795,7 +874,7 @@ async function verificarSistema(t){
   const passo=(t)=>{const p={t,ok:null,d:""};passos.push(p);mostra();return p};
   const fim=(p,ok,d)=>{p.ok=ok;p.d=d||"";mostra();return ok};
   let p=passo("Regras do Firebase atualizadas");
-  try{await db.collection("diag").doc("regras-v9").get();fim(p,true,"As regras novas estão publicadas.")}
+  try{await db.collection("diag").doc("regras-v10").get();fim(p,true,"As regras novas estão publicadas.")}
   catch(e){fim(p,false,"As regras publicadas no Firebase são antigas. Abra o Firebase → Firestore Database → Regras, apague tudo, cole o conteúdo do arquivo <b>firestore.rules</b> e clique em <b>Publicar</b>. Se aparecer erro em vermelho ao publicar, mande um print.");return}
   const cods=t.codigos||{},emails=Object.keys(cods);
   p=passo("Códigos gerados para a turma");
@@ -813,7 +892,7 @@ async function verificarSistema(t){
   p=passo("O aluno consegue iniciar a sessão");
   try{const d=acc.data();await d2.collection("sessoes").doc(u.uid).set({codigo:cod,turmaId:d.turmaId,aluno:d.aluno,nome:d.nome,criadoEm:firebase.firestore.FieldValue.serverTimestamp()});fim(p,true,`Entraria como ${esc(d.nome)}.`)}
   catch(e){fim(p,false,`Recusado (${esc(e.code||e)}). Republique o firestore.rules.`);await a2.signOut();return}
-  const abertas=PROVAS.filter(x=>x.turmaId===t.id&&x.status==="aberta"&&!(x.fechaEm&&x.fechaEm.toMillis&&x.fechaEm.toMillis()<Date.now()));
+  const abertas=PROVAS.filter(x=>turmasDe(x).includes(t.id)&&x.status==="aberta"&&!(x.fechaEm&&x.fechaEm.toMillis&&x.fechaEm.toMillis()<Date.now()));
   p=passo("O aluno consegue abrir uma prova aberta desta turma");
   if(!abertas.length)fim(p,null,"Nenhuma prova aberta nesta turma agora. Abra uma prova e clique em Verificar de novo para testar também este passo.");
   else{try{const r=await d2.collection("provas").doc(abertas[0].id).get();fim(p,r.exists,r.exists?`Abriu “${esc(abertas[0].titulo)}”.`:"A prova não foi encontrada.")}catch(e){fim(p,false,`Permissão negada ao abrir “${esc(abertas[0].titulo)}” (${esc(e.code||e)}).`)}}
@@ -855,7 +934,7 @@ async function carregarModelos(){const r=await db.collection("modelos").get();MO
 async function fonteDaProva(id){const g=await db.collection("gabaritos").doc(id).get();if(!g.exists){alert("Não encontrei o gabarito desta prova.");return null}return JSON.parse(g.data().fonte)}
 function editorDeFonte(fonte,msg){
   const f=JSON.parse(JSON.stringify(fonte));delete f.disciplinaId;
-  ED={...f,id:null,status:"rascunho",disciplinaId:"",questoes:(f.questoes||[]).map(q=>({...novaQuestao(q.tipo||"mc"),...q}))};
+  ED={...f,id:null,status:"rascunho",disciplinaId:"",discExtras:[],questoes:(f.questoes||[]).map(q=>({...novaQuestao(q.tipo||"mc"),...q}))};
   VIEW="provas";SUB=desenharEditor;render();window.scrollTo(0,0);if(msg)toast(msg);
 }
 async function guardarNoBanco(fonte){
@@ -965,16 +1044,16 @@ async function resultados(p){
   const envios=rs.docs.map(d=>({id:d.id,...d.data()}));
   /* cada entrega é ligada ao aluno da lista pelo e-mail (sem diferença de maiúsculas/espaços);
      se um aluno tiver mais de uma entrega (ex.: por código e por Google), todas aparecem, sinalizadas */
-  const t=turma(prova.turmaId),nE=x=>String(x||"").trim().toLowerCase();
+  const nE=x=>String(x||"").trim().toLowerCase();
   const porEmail=new Map();envios.sort((a,b)=>msDe(a.enviadoEm)-msDe(b.enviadoEm)).forEach(e=>{const k=nE(e.email);if(!porEmail.has(k))porEmail.set(k,[]);porEmail.get(k).push(e)});
   const linhas=[],listados=new Set();
-  (t?.alunos||[]).forEach(a=>{const k=nE(a.email);listados.add(k);const es=porEmail.get(k)||[];
+  alunosDe(prova).forEach(a=>{const k=nE(a.email);listados.add(k);const es=porEmail.get(k)||[];
     if(!es.length)linhas.push({aluno:a,envio:null});else es.forEach((e,n)=>linhas.push({aluno:a,envio:e,dup:es.length>1?n+1:0,dupTot:es.length}))});
   envios.filter(e=>!listados.has(nE(e.email))).forEach(e=>linhas.push({aluno:{nome:e.nome||e.email,email:e.email},envio:e,fora:true}));
   linhas.forEach(l=>{if(l.envio){l.marcas=MARCAS.get(l.envio.id)||{};l.c=corrigir(prova,gab,l.envio,l.marcas)}});
   /* atividades em andamento (rascunho salvo na nuvem) */
   rasc.docs.forEach(d=>{const x=d.data(),l=linhas.find(l=>nE(l.aluno.email)===nE(x.email));if(l){if(!l.envio)l.rasc=x}else linhas.push({aluno:{nome:x.nome||x.email,email:x.email},envio:null,rasc:x,fora:true})});
-  RES={prova,gab,linhas};desenharResultados();
+  RES={prova,gab,linhas,todas:linhas,filtroT:""};desenharResultados();
 }
 /* mostra por onde a entrega foi feita e avisa quando algo não bate */
 function comoEntrou(l){const e=l.envio,ida=e.id.slice(RES.prova.id.length+1),cod=/^[A-Z0-9]{5,12}$/.test(ida)&&!/[a-z]/.test(ida);
@@ -987,7 +1066,7 @@ const PREP=new Set(["da","de","do","das","dos","e"]);
 function pareceNome(a,b){const A=semAc(a).split(" ").filter(w=>w&&!PREP.has(w)),B=semAc(b).split(" ").filter(w=>w&&!PREP.has(w));if(!A.length||!B.length)return 0;
   if(A.join(" ")===B.join(" "))return 1;if(A[0]!==B[0])return 0;const comum=A.filter(w=>B.includes(w)).length;return comum>=2?0.6+0.4*comum/Math.max(A.length,B.length):0.3}
 function suspeitas(){
-  const {prova,linhas}=RES,al=turma(prova.turmaId)?.alunos||[],nE=x=>String(x||"").trim().toLowerCase();
+  const {prova,linhas}=RES,al=alunosDe(prova),nE=x=>String(x||"").trim().toLowerCase();
   const comEnvio=new Set(linhas.filter(l=>l.envio&&!l.fora).map(l=>nE(l.aluno.email)));
   const out=[];
   linhas.forEach(l=>{if(!l.envio||l.envio.reatribuidoDe)return;const e=l.envio,nomeE=String(e.nome||"").trim();
@@ -1005,7 +1084,7 @@ function suspeitas(){
 }
 function painelConferencia(){
   const sus=suspeitas();if(!sus.length)return "";
-  const al=(turma(RES.prova.turmaId)?.alunos||[]).slice().sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR"));
+  const al=alunosDe(RES.prova).slice().sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR"));
   const nSug=sus.filter(x=>x.sug).length;
   return `<section class="panel noprint conf"><div class="panel-h"><div><h2>⚠ Conferir entregas (${sus.length})</h2>
     <p class="small muted">Entregas feitas em conta fora da lista, com nome diferente ou repetidas. ${nSug?`Para <b>${nSug}</b> delas o sistema encontrou o aluno pelo nome e já deixou marcado.`:"Escolha o aluno certo em cada linha."} Confira e clique em <b>Salvar</b>: tudo de uma vez.</p></div>
@@ -1017,7 +1096,7 @@ function painelConferencia(){
     </tbody></table></div></section>`;
 }
 async function salvarConferencia(){
-  const sus=suspeitas(),al=turma(RES.prova.turmaId)?.alunos||[];const ops=[];
+  const sus=suspeitas(),al=alunosDe(RES.prova);const ops=[];
   $$("[data-cf]").forEach(sel=>{const x=sus[+sel.dataset.cf];if(!x||!sel.value)return;ops.push({x,v:sel.value})});
   if(!ops.length){toast("Nada para salvar.");return}
   const apagar=ops.filter(o=>o.v==="__del").length;
@@ -1029,24 +1108,26 @@ async function salvarConferencia(){
   try{await b.commit();toast(`${ops.length} entrega(s) ajustada(s)`);await resultados(RES.prova)}
   catch(e){alert(e.code==="permission-denied"?"As regras do Firebase ainda não permitem esse ajuste. Publique o firestore.rules novo (v9) e tente de novo.":"Não foi possível salvar: "+(e.code||e.message))}
 }
+function nomeTurmaRes(){const P=RES.prova;return RES.filtroT?(turma(RES.filtroT)?.nome||""):ehMulti(P)?turmasDe(P).map(id=>turma(id)?.nome||"").join(", "):P.turmaNome}
 function desenharResultados(){
+  RES.linhas=RES.filtroT?RES.todas.filter(l=>l.fora||l.aluno.turmaId===RES.filtroT):RES.todas;const MT=ehMulti(RES.prova);
   const {prova,linhas}=RES,env=linhas.filter(l=>l.envio),notas=env.map(l=>l.c.nota);
   const media=notas.length?notas.reduce((a,b)=>a+b,0)/notas.length:0;
   const porQ=prova.questoes.map((q,i)=>env.length?env.reduce((a,l)=>a+l.c.det[i].frac,0)/env.length:0);
   $("#view").innerHTML=`
   <div class="row noprint" style="margin-bottom:12px"><button class="btn" id="rVoltar">← Provas</button></div>
-  <section class="panel"><div class="panel-h"><div><h2>${esc(prova.titulo)}</h2><p class="small muted">${esc(prova.escolaNome)} · ${esc(prova.turmaNome)} · ${esc(prova.disciplinaNome)} · valor ${esc(prova.valor)} · <span class="pill ${efStatus(prova)}">${efStatus(prova)}</span></p></div>
-    <div class="row"><button class="btn" id="rXls">Notas em Excel</button><button class="btn" id="rPdfAll" ${env.length?"":"disabled"}>PDF de todas as provas</button><button class="btn" id="rAtual">Atualizar</button></div></div>
+  <section class="panel"><div class="panel-h"><div><h2>${esc(prova.titulo)}</h2><p class="small muted">${esc(prova.escolaNome)} · ${esc(nomeTurmaRes())} · ${esc(prova.disciplinaNome)} · valor ${esc(prova.valor)} · <span class="pill ${efStatus(prova)}">${efStatus(prova)}</span></p></div>
+    <div class="row">${MT?`<label class="f" style="min-width:220px">Ver turma<select id="rTurma"><option value="">Todas as ${turmasDe(prova).length} turmas</option>${turmasDe(prova).map(id=>`<option value="${id}" ${RES.filtroT===id?"selected":""}>${esc(turma(id)?.nome||"?")}</option>`).join("")}</select></label>`:""}<button class="btn" id="rXls">Notas em Excel</button><button class="btn" id="rPdfAll" ${env.length?"":"disabled"}>PDF de todas as provas</button><button class="btn" id="rAtual">Atualizar</button></div></div>
     <div class="kpis">
       <div class="kpi"><div class="k">Enviaram</div><div class="v">${env.length} / ${linhas.filter(l=>!l.fora).length}</div></div>
       ${prova.questoes.some(q=>q.tipo==="caderno")?`<div class="kpi"><div class="k">Falta corrigir</div><div class="v">${env.filter(l=>l.c.pend).length}</div></div>`:""}
-      <div class="kpi"><div class="k">Média da turma</div><div class="v">${nf1(media)}</div></div>
+      <div class="kpi"><div class="k">${MT&&!RES.filtroT?"Média geral":"Média da turma"}</div><div class="v">${nf1(media)}</div></div>
       <div class="kpi"><div class="k">Maior nota</div><div class="v">${notas.length?nf1(Math.max(...notas)):"–"}</div></div>
       <div class="kpi"><div class="k">Menor nota</div><div class="v">${notas.length?nf1(Math.min(...notas)):"–"}</div></div>
     </div>
     </section>${painelConferencia()}<section class="panel">
     <div class="tw"><table><thead><tr><th>Aluno</th><th>Situação</th><th>Enviado em</th><th class="r">Saídas</th><th class="r">Acertos</th><th class="r">Nota</th><th></th></tr></thead><tbody>
-    ${linhas.map((l,i)=>`<tr${l.dup?' class="dup"':""}><td>${esc(l.aluno.nome)}<br><span class="small muted">${esc(l.aluno.email)}${l.fora?" · conta pessoal (fora da lista)":""}</span>${l.envio?comoEntrou(l):""}</td>
+    ${linhas.map((l,i)=>`<tr${l.dup?' class="dup"':""}><td>${esc(l.aluno.nome)}<br><span class="small muted">${esc(l.aluno.email)}${l.fora?" · conta pessoal (fora da lista)":""}</span>${MT&&l.aluno.turmaNome?` <span class="pill">${esc(l.aluno.turmaNome)}</span>`:""}${l.envio?comoEntrou(l):""}</td>
       <td>${l.envio?'<span class="pill aberta">Enviou</span>':l.rasc?`<span class="pill" style="background:var(--warn-bg);border-color:#B9782A">Em andamento</span><br><span class="small muted">${l.rasc.respondidas}/${l.rasc.total} respondidas${l.rasc.salvoEm?" · salvo "+fmtData(l.rasc.salvoEm):""}</span>`:'<span class="pill">Pendente</span>'}</td>
       <td class="small">${l.envio?esc(fmtData(l.envio.enviadoEm)):""}</td>
       <td class="r num">${l.envio?(l.c.oc.saidas||l.c.oc.tent?`${l.c.oc.saidas?`<span style="color:var(--bad);font-weight:700">${l.c.oc.saidas}</span>`:"0"}${l.c.oc.reinicios?`<br><span class="small">${l.c.oc.reinicios} reinício(s)</span>`:""}${l.c.oc.tent?`<br><span class="small" style="color:#B9782A">${l.c.oc.tent} tentativa(s)</span>`:""}`:"0"):""}</td>
@@ -1060,12 +1141,13 @@ function desenharResultados(){
   $$("[data-ver]").forEach(b=>b.onclick=()=>verAluno(+b.dataset.ver));
   $("#rXls").onclick=exportarNotas;
   $("#cfSalvar")?.addEventListener("click",salvarConferencia);
-  $("#rPdfAll").onclick=()=>pdfProvas(RES.linhas.filter(l=>l.envio),`${RES.prova.titulo} - ${RES.prova.turmaNome}`);
+  $("#rPdfAll").onclick=()=>pdfProvas(RES.linhas.filter(l=>l.envio),`${RES.prova.titulo} - ${nomeTurmaRes()}`);
+  $("#rTurma")?.addEventListener("change",e=>{RES.filtroT=e.target.value;desenharResultados()});
 }
 function corrigidaHTML(l,edit){
   const {prova}=RES,c=l.c;
   return `<div class="panel"><h2>${esc(prova.titulo)}</h2>
-    <p class="small muted">${esc(prova.escolaNome)} · ${esc(prova.turmaNome)} · ${esc(prova.disciplinaNome)}</p>
+    <p class="small muted">${esc(prova.escolaNome)} · ${esc(l.aluno.turmaNome||nomeTurmaRes())} · ${esc(prova.disciplinaNome)}</p>
     <p><b>${esc(l.aluno.nome)}</b> · ${esc(l.aluno.email)}<br>Enviado em ${esc(fmtData(l.envio.enviadoEm))} · Acertos: ${c.acertos}/${prova.questoes.length} · <b>Nota: ${nf1(c.nota)} de ${esc(prova.valor)}</b>${c.pend?` · <span style="color:#B9782A;font-weight:700">falta corrigir ${c.pend} questão(ões)</span>`:""}</p>
     ${c.oc.log.length?`<div class="alert bad" style="margin-bottom:0"><b>Saídas da prova: ${c.oc.saidas}${c.oc.reinicios?` · reiniciou ${c.oc.reinicios} vez(es)`:""}${c.oc.tent?` · ${c.oc.tent} tentativa(s) bloqueada(s)`:""}</b><br>${c.oc.log.map(o=>`${new Date(o.t).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"medium"})}: ${esc(o.tipo)}${o.tentativa?" (bloqueado)":""}`).join("<br>")}</div>`:(prova.vigiar?'<p class="small muted" style="margin:0">Nenhuma saída da tela registrada.</p>':"")}</div>
     ${prova.questoes.map((q,i)=>{const d=c.det[i],cls=q.anulada?"anulada":d.frac===1?"certa":d.frac===0?"errada":"parcial";
@@ -1137,7 +1219,7 @@ function ligarAnexos(raiz){
       w.querySelector("[data-fz]").onclick=fz;w.onclick=e=>{if(e.target===w)fz()};document.addEventListener("keydown",k);document.body.appendChild(w)}});
 }
 async function reatribuir(l){
-  const t=turma(RES.prova.turmaId),al=(t?.alunos||[]).slice().sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR"));
+  const al=alunosDe(RES.prova).slice().sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR"));
   const w=document.createElement("div");w.className="anx-zoom";w.style.background="rgba(10,14,18,.6)";
   w.innerHTML=`<div class="panel" style="max-width:520px;width:100%;margin:0"><h2 style="margin-bottom:6px">De quem é esta entrega?</h2>
     <p class="small muted">Hoje está no nome de <b>${esc(l.aluno.nome)}</b> (${esc(l.envio.email)}). Escolha o aluno correto da lista. As respostas e a nota não mudam; só o dono da entrega.</p>
@@ -1182,12 +1264,13 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("#show").hidden)
 /* ================= EXPORTAÇÕES ================= */
 function exportarNotas(){
   const {prova,linhas}=RES;
-  const head=["Aluno","E-mail","Situação","Enviado em",...prova.questoes.map((_,i)=>`Q${i+1}`),"Saídas","Reinícios","Tentativas bloqueadas","Acertos","Nota","Falta corrigir"];
-  const rows=linhas.map(l=>[l.aluno.nome,l.aluno.email,l.envio?"Enviou":l.rasc?`Em andamento (${l.rasc.respondidas}/${l.rasc.total})`:"Pendente",l.envio?fmtData(l.envio.enviadoEm):"",...prova.questoes.map((_,i)=>l.envio?Math.round(l.c.det[i].frac*100)/100:""),l.envio?l.c.oc.saidas:"",l.envio?l.c.oc.reinicios:"",l.envio?l.c.oc.tent:"",l.envio?l.c.acertos:"",l.envio?Math.round(l.c.nota*100)/100:"",l.envio?(l.c.pend||""):""]);
-  const ws=XLSX.utils.aoa_to_sheet([[`${prova.titulo} · ${prova.turmaNome} · ${prova.disciplinaNome}`],[],head,...rows]);
-  ws["!cols"]=[{wch:32},{wch:34},{wch:10},{wch:16},...prova.questoes.map(()=>({wch:6})),{wch:9},{wch:8}];
+  const MT=ehMulti(prova),tc=l=>MT?[l.aluno.turmaNome||""]:[];
+  const head=["Aluno","E-mail",...(MT?["Turma"]:[]),"Situação","Enviado em",...prova.questoes.map((_,i)=>`Q${i+1}`),"Saídas","Reinícios","Tentativas bloqueadas","Acertos","Nota","Falta corrigir"];
+  const rows=linhas.map(l=>[l.aluno.nome,l.aluno.email,...tc(l),l.envio?"Enviou":l.rasc?`Em andamento (${l.rasc.respondidas}/${l.rasc.total})`:"Pendente",l.envio?fmtData(l.envio.enviadoEm):"",...prova.questoes.map((_,i)=>l.envio?Math.round(l.c.det[i].frac*100)/100:""),l.envio?l.c.oc.saidas:"",l.envio?l.c.oc.reinicios:"",l.envio?l.c.oc.tent:"",l.envio?l.c.acertos:"",l.envio?Math.round(l.c.nota*100)/100:"",l.envio?(l.c.pend||""):""]);
+  const ws=XLSX.utils.aoa_to_sheet([[`${prova.titulo} · ${nomeTurmaRes()} · ${prova.disciplinaNome}`],[],head,...rows]);
+  ws["!cols"]=[{wch:32},{wch:34},...(MT?[{wch:24}]:[]),{wch:10},{wch:16},...prova.questoes.map(()=>({wch:6})),{wch:9},{wch:8}];
   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"Notas");
-  XLSX.writeFile(wb,`notas-${prova.titulo}-${prova.turmaNome}.xlsx`.replace(/[\\/:*?"<>|]/g,"-"));
+  XLSX.writeFile(wb,`notas-${prova.titulo}-${RES.filtroT?nomeTurmaRes():ehMulti(prova)?"todas as turmas":prova.turmaNome}.xlsx`.replace(/[\\/:*?"<>|]/g,"-"));
 }
 async function svgPng(svg){
   return new Promise(res=>{const img=new Image();img.onload=()=>{const w=img.naturalWidth||520,h=img.naturalHeight||220,c=document.createElement("canvas");c.width=w*2;c.height=h*2;const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);res({url:c.toDataURL("image/png"),w,h})};img.onerror=()=>res(null);img.src=svgSrc(svg)});

@@ -176,6 +176,9 @@ function novoEstado(){return {seed:Math.floor(Math.random()*2147483647),inicio:D
 function carregar(){try{const s=JSON.parse(localStorage.getItem(chave()));if(s&&Array.isArray(s.resp)&&s.resp.length===PROVA.questoes.length)return s}catch{}return novoEstado()}
 function salvar(){if(!ST)return;ST.salvoLocal=Date.now();try{localStorage.setItem(chave(),JSON.stringify({...ST,tela:TELA}))}catch{}agendarNuvem()}
 /* ---------- rascunho na nuvem (atividades): continuar depois, em qualquer aparelho ---------- */
+/* avaliação de várias turmas (mesmo link): a entrega vai para a turma do aluno */
+const turmaDoAluno=()=>{const ts=Array.isArray(PROVA.turmaIds)?PROVA.turmaIds:[];return USER&&USER.turmaId&&ts.includes(USER.turmaId)?USER.turmaId:PROVA.turmaId};
+const nomeTurmaAluno=()=>{const ts=Array.isArray(PROVA.turmaIds)?PROVA.turmaIds:[];if(ts.length<2)return PROVA.turmaNome||"";const k=USER&&USER.turmaId?ts.indexOf(USER.turmaId):-1;return k>=0&&PROVA.turmaNomes?PROVA.turmaNomes[k]||"":""};
 const NUVEM=()=>!!(PROVA&&!PREVIEW&&PROVA.tipoAval==="Atividade");
 const rascRef=()=>db.collection("rascunhos").doc(`${PROVA_ID}_${USER.idAluno}`);
 let nuvemT=null,nuvemSujo=false,nuvemOk=null;
@@ -300,7 +303,7 @@ let LOGANDO=false,FICAR_NA_TELA=false;
 /* encerra a conta deste navegador sem trocar a tela (o próximo aluno do mesmo computador entra do zero) */
 async function encerrarSessao(){FICAR_NA_TELA=true;try{await auth.signOut()}catch{}}
 function proximoAluno(){FICAR_NA_TELA=false;USER=null;PROVA=null;telaLogin()}
-const usuarioDeSessao=(u,s)=>({uid:u.uid,email:s.aluno,displayName:s.nome,idAluno:s.codigo,anon:true});
+const usuarioDeSessao=(u,s)=>({uid:u.uid,email:s.aluno,displayName:s.nome,idAluno:s.codigo,anon:true,turmaId:s.turmaId});
 const normCodigo=c=>String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 function telaLogin(msg){msg=msg||LOGIN_MSG;LOGIN_MSG="";
   tela(`<div class="card center">
@@ -414,7 +417,7 @@ const N=()=>PROVA.questoes.length, ULT=()=>N()+1, temAnexo=()=>PROVA.questoes.so
 function cabecalho(){
   return `<div class="top"><span>${esc(USER.displayName||USER.email)}</span><button id="bSair">Sair</button></div>
   <h1>${esc(PROVA.titulo)}</h1>
-  <div class="meta">${PROVA.fechaEm?'<span class="relogio" id="relogio" role="timer" aria-live="off"></span>':""}<span>${esc(PROVA.escolaNome||"")}</span><span>${esc(PROVA.turmaNome||"")}</span><span>${esc(PROVA.disciplinaNome||"")}</span>${PROVA.valor?`<span>Valor: ${esc(PROVA.valor)} pontos</span>`:""}</div>
+  <div class="meta">${PROVA.fechaEm?'<span class="relogio" id="relogio" role="timer" aria-live="off"></span>':""}<span>${esc(PROVA.escolaNome||"")}</span><span>${esc(nomeTurmaAluno())}</span><span>${esc(PROVA.disciplinaNome||"")}</span>${PROVA.valor?`<span>Valor: ${esc(PROVA.valor)} pontos</span>`:""}</div>
   <nav class="nav" id="nav" aria-label="Ir para a questão"></nav>`;
 }
 function mostrar(i){
@@ -678,7 +681,7 @@ async function enviar(auto){
   const id=`${PROVA_ID}_${USER.idAluno}`,ts=firebase.firestore.FieldValue.serverTimestamp();
   const resp=ST.resp.map(r=>Array.isArray(r)?r.map(x=>String(x).slice(0,200)):r);
   const batch=db.batch();
-  batch.set(db.collection("respostas").doc(id),{provaId:PROVA_ID,turmaId:PROVA.turmaId,uid:USER.uid,email:(USER.email||"").toLowerCase(),nome:USER.displayName||"",seed:ST.seed,respostas:JSON.stringify(resp),ocorrencias:JSON.stringify({log:(ST.log||[]).slice(-60),reinicios:ST.reinicios||0}),inicioEm:ST.inicio,enviadoEm:ts});
+  batch.set(db.collection("respostas").doc(id),{provaId:PROVA_ID,turmaId:turmaDoAluno(),uid:USER.uid,email:(USER.email||"").toLowerCase(),nome:USER.displayName||"",seed:ST.seed,respostas:JSON.stringify(resp),ocorrencias:JSON.stringify({log:(ST.log||[]).slice(-60),reinicios:ST.reinicios||0}),inicioEm:ST.inicio,enviadoEm:ts});
   batch.set(db.collection("recibos").doc(id),{uid:USER.uid,provaId:PROVA_ID,enviadoEm:ts});
   try{await batch.commit();ST.emAndamento=false;localStorage.removeItem(chave());clearTimeout(nuvemT);nuvemSujo=false;if(NUVEM())rascRef().delete().catch(()=>{});sairTelaCheia();pararRelogio();enviada(firebase.firestore.Timestamp.now(),auto)}
   catch(e){
