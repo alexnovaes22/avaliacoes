@@ -220,6 +220,8 @@ section.conf{border:1px solid #ecc98a;border-left:4px solid var(--warn)}
 .tm-op input{width:auto;margin:0}
 details.tm-ed{border:1px dashed var(--line);border-radius:8px;padding:8px 12px}
 details.tm-ed summary{cursor:pointer}
+tr.achada td{background:#FFF6D6!important;box-shadow:inset 0 0 0 9999px rgba(255,214,0,.08)}
+tr.achada td:first-child{border-left:4px solid #E0A800}
 </style>
 </head>
 <body>
@@ -454,12 +456,15 @@ function infoProva(p){const r=RECIBOS.get(p.id)||{n:0,prim:0,ult:0},tot=alunosDe
   const aplic=msDe(p.abertaEm)||r.prim;return {n:r.n,tot,aplic,ult:r.ult}}
 let GRUPOS_ABERTOS=(()=>{try{return JSON.parse(localStorage.getItem("gruposProvas")||"{}")}catch{return {}}})();
 function guardaGrupos(){try{localStorage.setItem("gruposProvas",JSON.stringify(GRUPOS_ABERTOS))}catch{}}
+/* tira o código da avaliação de um link (…index.html?p=CODIGO) ou do próprio código colado */
+function idDaBusca(t){t=String(t||"").trim();const m=t.match(/[?&]p=([A-Za-z0-9]{12,40})/);if(m)return m[1];return /^[A-Za-z0-9]{18,32}$/.test(t)&&/[0-9]/.test(t)&&/[A-Z]/.test(t)&&/[a-z]/.test(t)?t:null}
+let ACHADA=null;
 function linhaProva(p){
   const i=infoProva(p),pct=i.tot?Math.min(100,Math.round(i.n/i.tot*100)):0,ef=efStatus(p),fe=msDe(p.fechaEm);
   const sit=ef==="aberta"?`<span class="pill aberta">Aberta</span>${!fe?` <span class="small" style="color:#B9782A;font-weight:700">⚠ sem limite de tempo</span>`:""}${fe?` <span class="small">até ${hhmm(fe)} (${Math.max(0,Math.ceil((fe-Date.now())/60000))} min)</span> <button class="btn sm" data-mais="${p.id}">+10 min</button>`:""} <button class="btn sm" data-enc="${p.id}">Encerrar</button>`
     :ef==="encerrada"?`<span class="pill encerrada">Encerrada</span>${p.status==="aberta"&&fe?` <span class="small">sozinha às ${hhmm(fe)}</span>`:""} <button class="btn sm" data-reab="${p.id}">Reabrir${durDe(p)>0?` (${durDe(p)} min)`:""}</button>`
     :`<span class="pill rascunho">Rascunho</span>`;
-  return `<tr>
+  return `<tr${ACHADA===p.id?' class="achada"':""}>
     <td><span class="pill ${p.tipoAval==="Atividade"?"ativ":""}">${esc(p.tipoAval||"Prova")}</span> <b>${esc(p.titulo)}</b>${ehMulti(p)?` <span class="pill multi" title="Mesmo link para: ${esc(turmasDe(p).map(id=>turma(id)?.nome||"?").join(", "))}">🔗 ${turmasDe(p).length} turmas</span>`:""}<br><span class="small muted">${esc(disc(p.disciplinaId)?.nome||"")} · ${p.questoes?.length||0} questões · ${p.valor||0} pontos</span></td>
     <td class="small">${i.aplic?`<b>${dataBR(i.aplic)}</b>${i.ult&&dataBR(i.ult)!==dataBR(i.aplic)?`<br><span class="muted">última entrega ${dataBR(i.ult)}</span>`:""}`:'<span class="muted">ainda não aplicada</span>'}</td>
     <td class="small"><b>${i.n}</b>${i.tot?` de ${i.tot}`:""} ${i.n===1?"entregou":"entregaram"}${ehMulti(p)?` <span class="muted">(somando as ${turmasDe(p).length} turmas)</span>`:""}${i.tot?`<div class="mini" role="img" aria-label="${pct}% da turma entregou"><span style="width:${pct}%"></span></div>`:""}</td>
@@ -483,14 +488,22 @@ function vProvas(){
   if(FILTRO.turma)ps=ps.filter(p=>turmasDe(p).includes(FILTRO.turma));
   if(FILTRO.disc)ps=ps.filter(p=>discsDe(p).includes(FILTRO.disc));
   if(FILTRO.tipo)ps=ps.filter(p=>(p.tipoAval||"Prova")===FILTRO.tipo);
-  if(FILTRO.busca){const q=FILTRO.busca.toLowerCase();ps=ps.filter(p=>String(p.titulo||"").toLowerCase().includes(q))}
+  /* busca por link (ou código) da avaliação */
+  const idB=idDaBusca(FILTRO.busca);let avisoB="";ACHADA=null;
+  if(idB){const p=PROVAS.find(x=>x.id===idB);
+    if(!p)avisoB=`<div class="alert bad"><b>Não encontrei nenhuma avaliação com este link.</b> Ela foi excluída ou o link está incompleto (confira se copiou até o fim). Código procurado: <code>${esc(idB)}</code></div>`;
+    else if(doAno(p)){ps=ps.filter(x=>x.id===idB);ACHADA=idB;if(!ps.length)avisoB=`<div class="alert">Achei <b>${esc(p.titulo)}</b>, mas ela está escondida pelos filtros de escola/turma/disciplina/tipo. <button class="btn sm" id="bLimpaF">Limpar filtros</button></div>`}
+    else{const ts_=turmasDe(p).map(turma).filter(Boolean),anoP=ts_[0]?.ano??p.ano;ps=[];
+      avisoB=ts_.length&&anoP!==ANO?`<div class="alert"><b>Achei: ${esc(p.titulo)}</b><br>Ela é de <b>${anoP}</b> (turma ${esc(ts_.map(t=>t.nome).join(", "))}). <button class="btn sm primary" data-irano="${anoP}">Ir para ${anoP}</button></div>`
+        :`<div class="alert"><b>Achei: ${esc(p.titulo)}</b><br>Ela está <b>sem turma</b> (a turma ${esc(p.turmaNome||"")} foi excluída ou é de outro ano). <button class="btn sm primary" data-mv="${p.id}">Escolher a turma</button></div>`}}
+  else if(FILTRO.busca){const q=FILTRO.busca.toLowerCase();ps=ps.filter(p=>String(p.titulo||"").toLowerCase().includes(q))}
   const semCad=!DISC.some(d=>turma(d.turmaId)?.ano===ANO);
   /* agrupa por turma; dentro da turma, as mais recentes primeiro */
   const grupos=ts.filter(t=>ps.some(p=>turmasDe(p).includes(t.id))).map(t=>({t,ps:ps.filter(p=>turmasDe(p).includes(t.id)).sort((a,b)=>(msDe(b.abertaEm)||msDe(b.atualizadoEm))-(msDe(a.abertaEm)||msDe(a.atualizadoEm)))}));
   const filtrando=!!(FILTRO.turma||FILTRO.busca||FILTRO.disc||FILTRO.tipo);
   const aberto=g=>filtrando||grupos.length===1||(g.t.id in GRUPOS_ABERTOS?GRUPOS_ABERTOS[g.t.id]:g.ps.some(p=>efStatus(p)==="aberta"));
   const sugs=semTurma.map(p=>({p,d:discSugerida(p)}));
-  $("#view").innerHTML=`
+  $("#view").innerHTML=`${avisoB}
   ${semTurma.length?`<section class="panel conf"><div class="panel-h"><div><h2>⚠ Avaliações sem turma (${semTurma.length})</h2>
     <p class="small muted">A turma destas avaliações foi apagada ou recriada no cadastro, por isso elas ficaram soltas. ${sugs.some(x=>x.d)?"Onde o sistema achou uma turma com o mesmo nome, ela já está marcada.":""} Confira e clique em <b>Ajustar</b>.</p></div>
     <button class="btn primary" id="stAjustar">Ajustar</button></div>
@@ -503,7 +516,7 @@ function vProvas(){
   <section class="panel">
     <div class="panel-h"><h2>Provas e atividades de ${ANO}</h2><button class="btn primary" id="nProva" ${semCad?"disabled":""}>Nova prova</button></div>
     <div class="row" style="margin-bottom:12px">
-      <label class="f" style="flex:2;min-width:200px">Buscar pelo nome<input type="search" id="ftB" value="${esc(FILTRO.busca)}" placeholder="Ex.: recuperação, 3º tri, planilhas"></label>
+      <label class="f" style="flex:2;min-width:200px">Buscar pelo nome<input type="search" id="ftB" value="${esc(FILTRO.busca)}" placeholder="Título ou link da avaliação (ex.: recuperação, 3º tri)"></label>
       <label class="f">Escola<select id="ftE"><option value="">Todas</option>${ESCOLAS.map(e=>`<option value="${e.id}" ${FILTRO.escola===e.id?"selected":""}>${esc(e.nome)}</option>`).join("")}</select></label>
       <label class="f">Turma<select id="ftT"><option value="">Todas</option>${ts.filter(t=>!FILTRO.escola||t.escolaId===FILTRO.escola).map(t=>`<option value="${t.id}" ${FILTRO.turma===t.id?"selected":""}>${esc(t.nome)}</option>`).join("")}</select></label>
       <label class="f">Disciplina<select id="ftD"><option value="">Todas</option>${DISC.filter(d=>turma(d.turmaId)?.ano===ANO&&(!FILTRO.turma||d.turmaId===FILTRO.turma)).map(d=>`<option value="${d.id}" ${FILTRO.disc===d.id?"selected":""}>${esc(d.nome)}</option>`).join("")}</select></label>
@@ -534,6 +547,9 @@ function vProvas(){
   $$("[data-del]").forEach(b=>b.onclick=()=>excluirProva(PROVAS.find(p=>p.id===b.dataset.del)));
   $$("[data-mv]").forEach(b=>b.onclick=()=>mudarTurma(PROVAS.find(p=>p.id===b.dataset.mv)));
   $$("[data-tm]").forEach(b=>b.onclick=()=>turmasDaProva(PROVAS.find(p=>p.id===b.dataset.tm)));
+  $$("[data-irano]").forEach(b=>b.onclick=()=>{ANO=+b.dataset.irano;const a=$("#anoSel");if(a)a.value=String(ANO);render()});
+  $("#bLimpaF")?.addEventListener("click",()=>{FILTRO.escola=FILTRO.turma=FILTRO.disc=FILTRO.tipo="";render()});
+  if(ACHADA){const tr=$("tr.achada");if(tr)setTimeout(()=>tr.scrollIntoView({block:"center",behavior:"smooth"}),60)}
   $("#stAjustar")?.addEventListener("click",async()=>{
     const ops=[];$$("[data-st]").forEach(sel=>{if(sel.value)ops.push({p:sugs[+sel.dataset.st].p,d:sel.value})});
     if(!ops.length){toast("Escolha a turma de pelo menos uma avaliação.");return}
